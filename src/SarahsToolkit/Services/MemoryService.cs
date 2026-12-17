@@ -5,16 +5,6 @@ using System.Runtime.InteropServices;
 
 namespace SarahsToolkit.Services
 {
-    /// <summary>
-    /// Frees memory two ways. The safe way drops only Windows' standby file
-    /// cache (the "standby list") via NtSetSystemInformation — cached file
-    /// data Windows would discard on its own when RAM is actually needed,
-    /// so apps keep their memory and nothing stutters reloading. The deep
-    /// way also trims running apps' working sets first (then flushes the
-    /// modified list and purges standby), which frees far more but makes
-    /// trimmed apps reload slowly when you switch back to them. Requires
-    /// admin, which the app already has.
-    /// </summary>
     public class MemoryService
     {
         private const int SystemMemoryListInformation = 80;
@@ -29,9 +19,6 @@ namespace SarahsToolkit.Services
             MemoryPurgeLowPriorityStandbyList = 5,
         }
 
-        // NOTE: despite the SYSTEM_MEMORY_LIST_INFORMATION struct in some
-        // headers, the kernel expects just the command DWORD here — passing
-        // the struct (with its Size field) gets STATUS_INVALID_PARAMETER.
         [DllImport("ntdll.dll")]
         private static extern int NtSetSystemInformation(
             int SystemInformationClass,
@@ -75,9 +62,6 @@ namespace SarahsToolkit.Services
                 ref command, sizeof(int));
         }
 
-        // Processes whose working sets must never be trimmed: the kernel,
-        // session / login / security plumbing, and the window manager.
-        // Trimming one of these can freeze or crash the session.
         private static readonly HashSet<string> ProtectedProcessNames =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -86,15 +70,6 @@ namespace SarahsToolkit.Services
                 "services", "svchost", "dwm", "fontdrvhost",
             };
 
-        /// <summary>
-        /// Deep free-up, in the order every "free memory" tool uses:
-        /// trim each (non-critical) process's working set, flush the
-        /// modified list, then purge the standby list. Frees far more than
-        /// a standby-only purge, because it also moves live app memory to
-        /// the pagefile / standby — so trimmed apps reload slowly when you
-        /// switch back to them. Best used before launching a game, not
-        /// while one is running. Returns true if any step freed memory.
-        /// </summary>
         public static bool TryFreeMemoryDeep(out string error, out int trimmedCount)
         {
             error = "";
@@ -121,7 +96,7 @@ namespace SarahsToolkit.Services
                             anySucceeded = true;
                         }
                     }
-                    catch { /* per-process failure: skip it, keep going */ }
+                    catch { }
                     finally { try { proc.Dispose(); } catch { } }
                 }
 
@@ -156,15 +131,11 @@ namespace SarahsToolkit.Services
             return (bytes / 1073741824.0).ToString("0.0") + " GB";
         }
 
-        /// <summary>Drops the standby list. Returns false with an error message on failure.</summary>
         public static bool TryPurgeStandbyList(out string error)
         {
             error = "";
             try
             {
-                // SystemMemoryListInformation requires SeProfileSingleProcessPrivilege.
-                // Admin tokens carry it but disabled by default; without enabling it
-                // the purge is refused.
                 RtlAdjustPrivilege(SeProfileSingleProcessPrivilege, true, false, out _);
                 int command = (int)MemoryListCommand.MemoryPurgeStandbyList;
                 int status = NtSetSystemInformation(SystemMemoryListInformation,

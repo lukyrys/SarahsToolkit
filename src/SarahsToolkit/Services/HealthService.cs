@@ -9,13 +9,8 @@ using SarahsToolkit.Models;
 
 namespace SarahsToolkit.Services
 {
-    // System health: battery report, storage health, Windows Update status
-    // and one-click maintenance (ReTrim, component cleanup, SFC).
-    // Everything runs on background threads; failures degrade to
-    // "unavailable" instead of breaking the page.
     public sealed class HealthService
     {
-        // ---------- Battery ----------
 
         public Task<BatteryInfo> GetBatteryInfoAsync()
         {
@@ -41,21 +36,16 @@ namespace SarahsToolkit.Services
                         bool exited = p.WaitForExit(30000);
                         if (!exited)
                         {
-                            // A timeout used to leave powercfg.exe running
-                            // (the return value was ignored). Kill it so a
-                            // stuck report can't linger after this call.
                             try { p.Kill(); p.WaitForExit(5000); } catch { }
                         }
                     }
                     if (!File.Exists(xmlPath)) return info;
                     var doc = XDocument.Load(xmlPath);
-                    // powercfg wraps the report in a default XML namespace;
-                    // a namespace-blind query matches nothing on real machines.
                     XNamespace ns = doc.Root != null
                         ? doc.Root.GetDefaultNamespace() : XNamespace.None;
                     var battery = doc.Descendants(ns + "Battery").FirstOrDefault()
                                ?? doc.Descendants("Battery").FirstOrDefault();
-                    if (battery == null) return info; // desktop, no battery
+                    if (battery == null) return info;
                     info.HasBattery = true;
                     info.DesignCapacityMwh = ParseLong(
                         (battery.Element(ns + "DesignCapacity") ??
@@ -70,13 +60,12 @@ namespace SarahsToolkit.Services
                         info.HealthPercent = (double)info.FullChargeCapacityMwh /
                                              info.DesignCapacityMwh * 100.0;
                 }
-                catch { /* best-effort */ }
+                catch { }
                 finally
                 {
                     try { if (File.Exists(xmlPath)) File.Delete(xmlPath); } catch { }
                 }
 
-                // Current charge level + power state via WMI (fast).
                 try
                 {
                     var r = PowerShellRunner.RunScript(
@@ -85,8 +74,6 @@ namespace SarahsToolkit.Services
                     var parts = (r.Output ?? "").Trim().Split('|');
                     if (parts.Length == 2)
                     {
-                        // WMI saw a battery: trust it for presence even if the
-                        // powercfg report failed to parse (health may be unknown).
                         info.HasBattery = true;
                         if (int.TryParse(parts[0].Trim(), out int pct)) info.ChargePercent = pct;
                         info.PowerState = BatteryStatusText(parts[1].Trim());
@@ -119,8 +106,6 @@ namespace SarahsToolkit.Services
         {
             return long.TryParse((s ?? "").Trim(), out long v) ? v : fallback;
         }
-
-        // ---------- Storage health ----------
 
         public Task<List<DiskHealthInfo>> GetDiskHealthAsync()
         {
@@ -155,12 +140,10 @@ namespace SarahsToolkit.Services
                         if (!string.IsNullOrWhiteSpace(d.Name)) list.Add(d);
                     }
                 }
-                catch { /* best-effort */ }
+                catch { }
                 return list;
             });
         }
-
-        // ---------- Windows Update ----------
 
         public Task<WindowsUpdateInfo> GetWindowsUpdateInfoAsync()
         {
@@ -182,12 +165,10 @@ namespace SarahsToolkit.Services
                         info.Checked = true;
                     }
                 }
-                catch { /* best-effort */ }
+                catch { }
                 return info;
             });
         }
-
-        // ---------- Maintenance actions ----------
 
         public Task<MaintenanceResult> RunRetrimAsync()
         {

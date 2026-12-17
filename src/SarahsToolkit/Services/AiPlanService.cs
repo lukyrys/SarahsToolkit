@@ -14,24 +14,13 @@ namespace SarahsToolkit.Services
     public class AiPlan
     {
         public List<AiPlanItem> Items { get; set; } = new List<AiPlanItem>();
-        // Plain notes, not tweaks — a pending reboot, or power-hungry
-        // tweaks that are already on when the user asked for battery life.
         public List<string> Notes { get; set; } = new List<string>();
     }
 
-    // Builds a per-system tweak plan from the request text and the PC's
-    // own specs. No model, no network — just keyword intent plus spec
-    // rules over the tweak catalog. Every reason is grounded in the
-    // tweak's own description, so the plan never promises something a
-    // tweak doesn't do. Tweaks already applied never show up again.
     public class AiPlanService
     {
         private const int MaxItems = 12;
 
-        // The Battery Saver preset's own lists, by id: these three are
-        // what actually saves battery; the revert list is the set of
-        // tweaks that trade battery for speed. The Power tweaks are all
-        // performance tweaks, so a battery plan must never include them.
         private static readonly string[] BatteryApplyIds =
             { "privacy.backgroundApps", "perf.transparency", "perf.animations" };
         private static readonly string[] BatteryCostIds =
@@ -46,10 +35,6 @@ namespace SarahsToolkit.Services
             var plan = new AiPlan();
             var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Intent from keywords. "Battery life" (and friends) is its own
-            // intent: bare "battery"/"power"/"laptop" means the Power
-            // category, but asking to *save* battery needs the opposite —
-            // the Battery Saver set, never the performance power tweaks.
             bool batterySaving = (HasWord(text, "batter") &&
                     HasWord(text, "life", "longer", "save", "last", "extend", "drain", "saver"))
                 || text.Contains("save power") || text.Contains("battery saver");
@@ -60,12 +45,6 @@ namespace SarahsToolkit.Services
             bool network = HasWord(text, "lag", "network", "ping", "internet", "wifi");
             bool performance = HasWord(text, "fast", "faster", "speed", "performance", "optimize", "optimise", "slow", "snappy", "smooth");
 
-            // Goal categories, in the order the plan prefers them. The
-            // "Start" category is Start-menu tweaks, not startup, so a
-            // faster-boot request maps to Performance (startup delay,
-            // SysMain, prefetcher) instead of it. "Ping" also pulls in
-            // Gaming: the catalog's ping tweak (remove network throttling
-            // for gaming) lives there, not in Network.
             var goalCats = new List<string>();
             string goalLabel = "a faster PC";
             if (batterySaving)
@@ -83,7 +62,6 @@ namespace SarahsToolkit.Services
                 if (goalCats.Count == 0) { AddCats(goalCats, "Performance", "Gaming"); }
             }
 
-            // 1. Goal matches, in catalog order.
             if (batterySaving)
             {
                 foreach (string id in BatteryApplyIds)
@@ -101,13 +79,8 @@ namespace SarahsToolkit.Services
                 }
             }
 
-            // 2. Spec-rule matches, only if slots are left. Never for a
-            // battery plan: the low-RAM and disk rules would pull in
-            // tweaks the Battery Saver preset reverts.
             if (!batterySaving && plan.Items.Count < MaxItems)
             {
-                // Low RAM: SysMain preloads apps into memory, and the
-                // prefetcher logs access patterns to preload them later.
                 if (snap != null && snap.RamTotalGb > 0 && snap.RamTotalGb <= 16)
                 {
                     string ram = "Your " + snap.RamTotalGb.ToString("0") + " GB of RAM";
@@ -116,10 +89,6 @@ namespace SarahsToolkit.Services
                     TryAdd(plan, added, tweaks, tweakService, "perf.prefetch",
                         ram + ": " + ReasonFor(tweaks, "perf.prefetch"), false);
                 }
-                // Nearly full disk: hibernation's file is RAM-sized, so
-                // removing it is the biggest single free-space win here.
-                // (The tweak's own description quotes a stale "16 GB on
-                // this PC", so the reason is built from the real numbers.)
                 if (snap != null && snap.DiskFreeGb > 0 && snap.DiskFreeGb < 64)
                 {
                     TryAdd(plan, added, tweaks, tweakService, "perf.hibernate",
@@ -127,11 +96,6 @@ namespace SarahsToolkit.Services
                         "hiberfil.sys frees roughly your RAM's worth of space (" +
                         snap.RamTotalGb.ToString("0") + " GB).", false);
                 }
-                // Laptop: the Power tweaks are performance tweaks, so they
-                // fill leftover slots on a machine with a battery. (No
-                // Power tweak is laptop-only — core parking, USB suspend
-                // and the rest apply to desktops too — so there is nothing
-                // to skip on a desktop.)
                 if (hasBattery)
                 {
                     foreach (var tw in tweaks)
@@ -144,7 +108,6 @@ namespace SarahsToolkit.Services
                 }
             }
 
-            // 3. Recommended tweaks fill any slots still open.
             if (plan.Items.Count < MaxItems)
             {
                 foreach (var tw in tweaks)
@@ -156,7 +119,6 @@ namespace SarahsToolkit.Services
                 }
             }
 
-            // Notes, not tweaks.
             if (snap != null && snap.PendingReboot)
                 plan.Notes.Add("Windows has a reboot pending. Restart first so earlier changes finish before you judge this plan.");
             if (batterySaving)
@@ -180,9 +142,6 @@ namespace SarahsToolkit.Services
             return plan;
         }
 
-        // Adds a tweak to the plan unless it is already there, already
-        // applied, or (when Unknown) not a goal match. Unknown means the
-        // state couldn't be read — it is never treated as applied.
         private static void TryAdd(AiPlan plan, HashSet<string> added,
             List<TweakDefinition> tweaks, TweakService tweakService,
             string id, string reason, bool isGoal)
@@ -197,8 +156,6 @@ namespace SarahsToolkit.Services
             plan.Items.Add(new AiPlanItem { Tweak = tw, Reason = reason });
         }
 
-        // The tweak's own description, first sentence, lowercased so it
-        // reads after the "You asked for …: " lead-in.
         private static string ReasonFor(List<TweakDefinition> tweaks, string id)
         {
             var tw = tweaks.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
@@ -208,8 +165,6 @@ namespace SarahsToolkit.Services
             return char.ToLowerInvariant(first[0]) + first.Substring(1);
         }
 
-        // First sentence only. The split needs a capital after ". " so
-        // "e.g. photo.jpg" doesn't cut a sentence in half.
         private static string FirstSentence(string description)
         {
             for (int i = 0; i + 2 < description.Length; i++)
@@ -228,8 +183,6 @@ namespace SarahsToolkit.Services
                     cats.Add(n);
         }
 
-        // Word match, not substring: "display" must not match "play",
-        // but "games" and "playing" still match "game" and "play".
         private static bool HasWord(string text, params string[] words)
         {
             var parts = text.Split(

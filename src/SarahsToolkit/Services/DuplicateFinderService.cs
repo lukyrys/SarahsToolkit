@@ -30,14 +30,6 @@ namespace SarahsToolkit.Services
         public long TotalReclaimable => Groups.Sum(g => g.Reclaimable);
     }
 
-    /// <summary>
-    /// Finds identical files under Downloads and Documents. Two-stage:
-    /// group by size first (cheap), then SHA-256 only the same-size files.
-    /// Empty files are skipped (noise, not clutter) and symlinks/junctions
-    /// are never followed, so one file can't count twice through two paths.
-    /// Deletion always keeps the first file per group and moves the rest to
-    /// the Recycle Bin — nothing is gone for good.
-    /// </summary>
     public class DuplicateFinderService
     {
         public static List<string> DefaultRoots()
@@ -108,12 +100,10 @@ namespace SarahsToolkit.Services
                 List<string> subdirs, files;
                 try
                 {
-                    // ToList() forces enumeration inside the try: the lazy
-                    // enumerators would otherwise throw outside it.
                     subdirs = Directory.EnumerateDirectories(dir).ToList();
                     files = Directory.EnumerateFiles(dir).ToList();
                 }
-                catch { continue; } // access denied etc: skip the whole dir
+                catch { continue; }
                 foreach (var f in files)
                 {
                     FileAttributes attr;
@@ -140,10 +130,6 @@ namespace SarahsToolkit.Services
             return Convert.ToHexString(sha.ComputeHash(stream));
         }
 
-        /// <summary>
-        /// Keeps the first file per group, moves the rest to the Recycle Bin.
-        /// Returns (deleted, failed, bytesFreed).
-        /// </summary>
         public (int deleted, int failed, long bytesFreed) DeleteGroups(IEnumerable<DuplicateGroup> groups)
         {
             int deleted = 0, failed = 0;
@@ -180,10 +166,10 @@ namespace SarahsToolkit.Services
             var op = new SHFILEOPSTRUCT
             {
                 hwnd = IntPtr.Zero,
-                wFunc = 0x3, // FO_DELETE
+                wFunc = 0x3,
                 pFrom = path + "\0\0",
                 pTo = null,
-                fFlags = 0x40 | 0x10, // FOF_ALLOWUNDO | FOF_NOCONFIRMATION
+                fFlags = 0x40 | 0x10,
                 fAnyOperationsAborted = false,
                 hNameMappings = IntPtr.Zero,
                 lpszProgressTitle = null,

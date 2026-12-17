@@ -1,22 +1,3 @@
-/*
- * Sarah's Toolkit - Installer
- *
- * A tiny single-file Windows installer for the self-contained app:
- *   1. Extracts the embedded application files (self-contained publish
- *      output: the app plus its private .NET runtime — no SDK, no build,
- *      no downloads needed on the user's PC).
- *   2. Installs them to %ProgramFiles%\SarahsToolkit.
- *   3. Creates Start Menu + Desktop shortcuts and an Add/Remove Programs
- *      entry. The installed copy doubles as the uninstaller.
- *
- * The published app is appended to this exe by build_installer.py:
- *   [installer.exe][zip payload][u64 LE zip size]["STKINSTL"]
- *
- * Build (Linux cross-compile):
- *   zig cc -target x86_64-windows-gnu -O2 installer.c -o installer.exe \
- *       -lole32 -lshell32 -luuid
- */
-
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,9 +16,9 @@
 #define INSTALLER_SELF_NAME "SarahsToolkitInstaller_x64.exe"
 #define UNINSTALL_KEY       "SarahsToolkit"
 
-#define PAYLOAD_MAGIC       "STKINSTL"   /* exactly 8 bytes */
+#define PAYLOAD_MAGIC       "STKINSTL"
 #define PAYLOAD_MAGIC_LEN   8
-#define PAYLOAD_FOOTER_LEN  16          /* u64 LE size + magic */
+#define PAYLOAD_FOOTER_LEN  16
 
 static int g_noPause = 0;
 
@@ -53,10 +34,6 @@ static void Fail(const char *msg) {
     printf("\nERROR: %s\n", msg);
     PauseExit(1);
 }
-
-/* ------------------------------------------------------------------ */
-/* OS + elevation                                                      */
-/* ------------------------------------------------------------------ */
 
 typedef LONG (WINAPI *RtlGetVersionFn)(PRTL_OSVERSIONINFOW);
 
@@ -104,10 +81,6 @@ static void RelaunchElevated(const char *selfPath, const char *args) {
     ExitProcess(0);
 }
 
-/* ------------------------------------------------------------------ */
-/* Paths                                                               */
-/* ------------------------------------------------------------------ */
-
 static void GetTempDir(char *out, int outLen) {
     DWORD n = GetTempPathA(outLen, out);
     if (n == 0 || n >= (DWORD)outLen) {
@@ -144,9 +117,6 @@ static int RunHidden(const char *cmdline, DWORD timeoutMs, DWORD *exitCodeOut) {
     if (exitCodeOut) *exitCodeOut = code;
     return 1;
 }
-/* ------------------------------------------------------------------ */
-/* Embedded payload extraction                                         */
-/* ------------------------------------------------------------------ */
 
 static int ExtractPayload(const char *selfPath, const char *destDir,
                           const char *zipOut) {
@@ -181,7 +151,7 @@ static int ExtractPayload(const char *selfPath, const char *destDir,
         CloseHandle(h);
         return 0;
     }
-    memcpy(&zsize, footer, 8);   /* little-endian */
+    memcpy(&zsize, footer, 8);
     if (zsize == 0 || zsize > (unsigned long long)(fsize.QuadPart)) {
         printf("  Installer payload size is invalid.\n");
         CloseHandle(h);
@@ -212,7 +182,6 @@ static int ExtractPayload(const char *selfPath, const char *destDir,
         return 0;
     }
 
-    /* Expand with PowerShell (built into Windows 10/11). */
     _snprintf(cmd, sizeof(cmd),
               "powershell -NoProfile -ExecutionPolicy Bypass -Command "
               "\"Expand-Archive -LiteralPath '%s' -DestinationPath '%s' -Force\"",
@@ -225,10 +194,6 @@ static int ExtractPayload(const char *selfPath, const char *destDir,
     }
     return 1;
 }
-
-/* ------------------------------------------------------------------ */
-/* Shortcuts + Add/Remove Programs entry                               */
-/* ------------------------------------------------------------------ */
 
 static int CreateShortcut(const char *target, const char *workDir,
                           const char *linkPath, const char *desc) {
@@ -295,10 +260,6 @@ static void WriteUninstallKey(const char *installDir, const char *selfCopy) {
     RegCloseKey(hKey);
 }
 
-/* ------------------------------------------------------------------ */
-/* Uninstall                                                           */
-/* ------------------------------------------------------------------ */
-
 static void DirNameOf(const char *path, char *out, int outLen) {
     strncpy(out, path, outLen - 1);
     out[outLen - 1] = 0;
@@ -328,7 +289,6 @@ static void DoUninstallGo(const char *selfPath) {
 
     printf("Uninstalling %s...\n", APP_DISPLAY_NAME);
 
-    /* Shortcuts */
     if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_COMMON_PROGRAMS, NULL, 0, startMenu))) {
         _snprintf(link, sizeof(link), "%s\\%s.lnk", startMenu, APP_DISPLAY_NAME);
         link[sizeof(link) - 1] = 0;
@@ -340,14 +300,12 @@ static void DoUninstallGo(const char *selfPath) {
         DeleteFileA(link);
     }
 
-    /* Registry */
     _snprintf(sub, sizeof(sub),
               "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\%s",
               UNINSTALL_KEY);
     sub[sizeof(sub) - 1] = 0;
     RegDeleteKeyA(HKEY_LOCAL_MACHINE, sub);
 
-    /* Install directory (only if we are NOT running from inside it) */
     if (!StrCaseEq(selfDir, installDir)) {
         _snprintf(cmd, sizeof(cmd), "cmd.exe /c rmdir /s /q \"%s\"", installDir);
         cmd[sizeof(cmd) - 1] = 0;
@@ -358,7 +316,6 @@ static void DoUninstallGo(const char *selfPath) {
 
     printf("Done.\n");
 
-    /* Delete this temp copy of the uninstaller after exit. */
     {
         char args[2048];
         _snprintf(args, sizeof(args),
@@ -377,7 +334,6 @@ static void DoUninstall(const char *selfPath) {
     GetInstallDir(installDir, sizeof(installDir));
     DirNameOf(selfPath, selfDir, sizeof(selfDir));
     if (StrCaseEq(selfDir, installDir)) {
-        /* Running from the install dir: copy to temp and relaunch. */
         GetTempDir(tmp, sizeof(tmp));
         _snprintf(tmpCopy, sizeof(tmpCopy), "%sSarahsToolkitUninstall.exe", tmp);
         tmpCopy[sizeof(tmpCopy) - 1] = 0;
@@ -392,11 +348,6 @@ static void DoUninstall(const char *selfPath) {
     DoUninstallGo(selfPath);
 }
 
-/* Terminate any running copies of the app before the install-dir wipe, so a
- * stale process (e.g. one still shutting down after an update, or left open
- * while manually re-running a downloaded installer) can never hold the
- * install folder locked and produce a mixed old/new install.
- * Returns 1 if a copy is still running after the wait. */
 static int KillRunningApp(void) {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     PROCESSENTRY32 pe;
@@ -428,10 +379,6 @@ static int KillRunningApp(void) {
     return stillRunning;
 }
 
-/* ------------------------------------------------------------------ */
-/* Install                                                             */
-/* ------------------------------------------------------------------ */
-
 static void DoInstall(const char *selfPath) {
     char tmp[MAX_PATH];
     char appDir[MAX_PATH], zipPath[MAX_PATH];
@@ -456,12 +403,7 @@ static void DoInstall(const char *selfPath) {
     GetTempDir(tmp, sizeof(tmp));
     GetInstallDir(installDir, sizeof(installDir));
 
-    /* ---- Step 1: extract ---------------------------------------- */
     printf("[1/2] Extracting application files...\n");
-    /* Unique per run: a fixed %TEMP%\stkapp let any process pre-create
-     * the folder (or leave a crashed run's files behind) and have them
-     * swept into the install. PID + tick count makes the name
-     * unguessable enough that a pre-planted dir can't be targeted. */
     _snprintf(appDir, sizeof(appDir), "%sstkapp_%lu_%lu", tmp,
               (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount());
     appDir[sizeof(appDir) - 1] = 0;
@@ -476,14 +418,10 @@ static void DoInstall(const char *selfPath) {
         Fail("Setup files are incomplete (application not found).");
     printf("  Done.\n\n");
 
-    /* ---- Step 2: install ---------------------------------------- */
     printf("[2/2] Installing to %s...\n", installDir);
     if (KillRunningApp())
         Fail("Sarah's Toolkit is still running and could not be closed. "
              "Please close it and run the installer again.");
-    /* Clean-install semantics: remove the old install dir first so an
-     * update can never leave stale files behind. Never wipe the folder
-     * we are currently running from. */
     {
         char selfDir[MAX_PATH];
         DirNameOf(selfPath, selfDir, sizeof(selfDir));
@@ -504,12 +442,10 @@ static void DoInstall(const char *selfPath) {
         Fail("Could not copy the application files.");
     }
 
-    /* Keep a copy of the installer for Add/Remove Programs. */
     _snprintf(selfCopy, sizeof(selfCopy), "%s\\%s", installDir, INSTALLER_SELF_NAME);
     selfCopy[sizeof(selfCopy) - 1] = 0;
     CopyFileA(selfPath, selfCopy, FALSE);
 
-    /* Shortcuts */
     _snprintf(target, sizeof(target), "%s\\%s", installDir, APP_EXE_NAME);
     target[sizeof(target) - 1] = 0;
     if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_COMMON_PROGRAMS, NULL, 0, startMenu))) {
@@ -528,7 +464,6 @@ static void DoInstall(const char *selfPath) {
     WriteUninstallKey(installDir, selfCopy);
     printf("  Registered in Add/Remove Programs.\n\n");
 
-    /* ---- Cleanup -------------------------------------------------- */
     DeleteFileA(zipPath);
     _snprintf(cmd, sizeof(cmd), "cmd.exe /c rmdir /s /q \"%s\"", appDir);
     cmd[sizeof(cmd) - 1] = 0;
@@ -538,23 +473,14 @@ static void DoInstall(const char *selfPath) {
     printf("  %s installed successfully!\n", APP_DISPLAY_NAME);
     printf("  Installed to: %s\n", installDir);
     printf("==============================================================\n");
-    /* Auto-launch the app so an update flows straight back into it. */
     printf("  Launching %s...\n", APP_DISPLAY_NAME);
     ShellExecuteA(NULL, "open", target, NULL, installDir, SW_SHOWNORMAL);
     PauseExit(0);
 }
 
-/* ------------------------------------------------------------------ */
-
 int main(int argc, char **argv) {
     char selfPath[MAX_PATH];
     GetModuleFileNameA(NULL, selfPath, sizeof(selfPath));
-    /* Update mode: the app's updater saves the installer as
-     * SarahsToolkitSetup_update.exe. In that case, launch the app when
-     * done and close this window automatically (no "press any key").
-     * Only the filename component is checked: a folder in the path
-     * containing "_update" (e.g. C:\_updates\...) must not trigger
-     * auto-close mode on a manual install. */
     {
         char lower[MAX_PATH];
         const char *name = strrchr(selfPath, '\\');

@@ -40,10 +40,6 @@ namespace SarahsToolkit.Services
             }
             catch
             {
-                // Missing/corrupt cleanup.json must never kill Analyze (or the
-                // Quick/Full Clean and post-clean re-analyze paths that route
-                // through it). Callers treat an empty list as a load failure
-                // and show an error instead of cleaning nothing silently.
                 return new List<CleanupCategory>();
             }
         }
@@ -53,9 +49,6 @@ namespace SarahsToolkit.Services
             return Task.Run(() => MeasureCategory(cat).bytes);
         }
 
-        /// <summary>
-        /// Measures a category's size AND file count (for determinate progress).
-        /// </summary>
         public Task<ScanResult> ScanDetailedAsync(CleanupCategory cat)
         {
             return Task.Run(() =>
@@ -112,8 +105,6 @@ namespace SarahsToolkit.Services
                                     }
                                     catch (Exception ex)
                                     {
-                                        // in use, access denied, or other -> count it with the
-                                        // reason instead of silently swallowing it
                                         totalSkipped++;
                                         lastSkipKind = ex is UnauthorizedAccessException ? "access denied"
                                             : ex is IOException ? "in use" : "error";
@@ -121,8 +112,6 @@ namespace SarahsToolkit.Services
                                 }
                             }
                         }
-                        // Prune the empty folders the clean left behind,
-                        // deepest first — the cleaned roots themselves stay.
                         foreach (var rawPath in cat.Paths)
                         {
                             foreach (var search in ResolveSearchPaths(rawPath))
@@ -131,8 +120,6 @@ namespace SarahsToolkit.Services
                     }
                     finally
                     {
-                        // Always restart category services, even if the run was
-                        // cancelled or blew up mid-category.
                         if (cat.StartServices != null && cat.StartServices.Count > 0)
                         {
                             string names = string.Join(",", cat.StartServices.Select(n => "'" + n.Replace("'", "''") + "'"));
@@ -146,11 +133,6 @@ namespace SarahsToolkit.Services
             }, ct);
         }
 
-        /// <summary>
-        /// Deletes a file, retrying once after resetting its ACL when access is
-        /// denied (updaters and crash handlers often leave temp files with
-        /// restrictive DACLs that even admins can't delete directly).
-        /// </summary>
         private static void DeleteWithAclRetry(string file)
         {
             try
@@ -231,7 +213,6 @@ namespace SarahsToolkit.Services
                 .ToList();
         }
 
-        // Expands wildcard segments in the middle of a path (e.g. Firefox profiles).
         private static IEnumerable<string> ResolveDirectories(string dirPart)
         {
             int wc = dirPart.IndexOf('*');
@@ -261,10 +242,6 @@ namespace SarahsToolkit.Services
             }
         }
 
-        // A directory-junction/symlink cycle inside a cleaned tree used to
-        // loop until OOM/hang: every cycle hop re-queues the same subtree.
-        // Reparse points are never descended into, and depth is capped, so
-        // a cycle terminates instead of looping forever.
         private const int MaxEnumerateDepth = 32;
 
         private static IEnumerable<string> SafeEnumerateFiles(string dir, string pattern,
@@ -295,12 +272,6 @@ namespace SarahsToolkit.Services
             }
         }
 
-        /// <summary>
-        /// Deletes directories left empty by a clean, deepest first, so a
-        /// cleaned tree doesn't leave a skeleton of empty folders behind.
-        /// Never deletes the cleaned root itself, reparse points, or
-        /// excluded directories (e.g. %TEMP%\.net).
-        /// </summary>
         private static void DeleteEmptyDirectories(string root, HashSet<string> exclude)
         {
             var dirs = new List<string>();
@@ -324,7 +295,6 @@ namespace SarahsToolkit.Services
                     stack.Push((d, depth + 1));
                 }
             }
-            // Deepest first: children are longer paths than their parents.
             dirs.Sort((a, b) => b.Length.CompareTo(a.Length));
             foreach (var d in dirs)
             {

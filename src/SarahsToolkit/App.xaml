@@ -3,7 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
 
-        <!-- ================= Sarah's Toolkit palette: VRCX-dark + purple ================= -->
         <Color x:Key="DkBg">#1B1B1E</Color>
         <Color x:Key="DkRail">#141416</Color>
         <Color x:Key="DkPanel">#252529</Color>
@@ -20,7 +19,6 @@
         <Color x:Key="DkAccentLight">#C4B5FD</Color>
         <Color x:Key="DkSelection">#2E2A52</Color>
 
-        <!-- VRCX-style presence dots -->
         <Color x:Key="DotGreen">#4CAF50</Color>
         <Color x:Key="DotBlue">#42A5F5</Color>
         <Color x:Key="DotAmber">#FFA726</Color>
@@ -43,22 +41,18 @@
         <SolidColorBrush x:Key="DkAccentLightBrush" Color="{StaticResource DkAccentLight}"/>
         <SolidColorBrush x:Key="DkSelectionBrush" Color="{StaticResource DkSelection}"/>
 
-        <!-- Minecraft display font (embedded): title + page headings. Body text stays Segoe UI. -->
         <FontFamily x:Key="McFont">pack://application:,,,/Fonts/#Minecraft</FontFamily>
 
-        <!-- Window -->
         <Style TargetType="Window">
             <Setter Property="Background" Value="{StaticResource DkBgBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
             <Setter Property="FontFamily" Value="Segoe UI"/>
         </Style>
 
-        <!-- Text -->
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
         </Style>
 
-        <!-- Section headers -->
         <Style x:Key="H2" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
             <Setter Property="FontSize" Value="15"/>
@@ -71,7 +65,6 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
 
-        <!-- VRCX-style card -->
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource DkCardBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource DkCardBorderBrush}"/>
@@ -81,7 +74,6 @@
             <Setter Property="SnapsToDevicePixels" Value="True"/>
         </Style>
 
-        <!-- Buttons -->
         <Style TargetType="Button">
             <Setter Property="Background" Value="{StaticResource DkControlBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
@@ -123,14 +115,12 @@
             </Setter>
         </Style>
 
-        <!-- Accent (primary action) button -->
         <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="{StaticResource DkAccentBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource DkAccentBrush}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
 
-        <!-- Custom title bar buttons (borderless window): flat, square, no border -->
         <Style x:Key="TitleBarButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
@@ -185,7 +175,6 @@
             </Setter>
         </Style>
 
-        <!-- Sidebar rail nav (RadioButton, icon over label, VRCX-style) -->
         <Style x:Key="NavRailButton" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{StaticResource DkMutedBrush}"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -234,7 +223,6 @@
             </Setter>
         </Style>
 
-        <!-- Segmented pills (Quick / Full mode) -->
         <Style x:Key="SegmentRadio" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{StaticResource DkMutedBrush}"/>
             <Setter Property="Background" Value="{StaticResource DkControlBrush}"/>
@@ -269,7 +257,6 @@
             </Setter>
         </Style>
 
-        <!-- Toggle switch (Optimize / Customize tweaks) -->
         <Style x:Key="ToggleSwitch" TargetType="CheckBox">
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -313,7 +300,6 @@
             </Setter>
         </Style>
 
-        <!-- Check boxes (selection lists: debloat, services) -->
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
             <Setter Property="Template">
@@ -354,7 +340,6 @@
             </Setter>
         </Style>
 
-        <!-- Group boxes -->
         <Style TargetType="GroupBox">
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource DkBorderBrush}"/>
@@ -382,7 +367,6 @@
             </Setter>
         </Style>
 
-        <!-- List boxes -->
         <Style TargetType="ListBox">
             <Setter Property="Background" Value="{StaticResource DkPanelBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
@@ -415,7 +399,6 @@
             </Setter>
         </Style>
 
-        <!-- Rounded progress bar -->
         <Style x:Key="RoundProgress" TargetType="ProgressBar">
             <Setter Property="Background" Value="#26262C"/>
             <Setter Property="Foreground" Value="{StaticResource DkAccentBrush}"/>
@@ -439,7 +422,6 @@
             </Setter>
         </Style>
 
-        <!-- Text boxes -->
         <Style TargetType="TextBox">
             <Setter Property="Background" Value="{StaticResource DkControlBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
@@ -448,13 +430,11 @@
             <Setter Property="Padding" Value="6,4"/>
         </Style>
 
-        <!-- Status bar -->
         <Style TargetType="StatusBar">
             <Setter Property="Background" Value="{StaticResource DkRailBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource DkMutedBrush}"/>
         </Style>
 
-        <!-- Combo boxes (dark face + black drop-down, white text) -->
         <Style TargetType="ComboBox">
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
             <Setter Property="Background" Value="{StaticResource DkControlBrush}"/>
@@ -564,14 +544,12 @@
             </Setter>
         </Style>
 
-        <!-- Tool tips -->
         <Style TargetType="ToolTip">
             <Setter Property="Background" Value="{StaticResource DkControlBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource DkTextBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource DkBorderBrush}"/>
         </Style>
 
-        <!-- Scroll bars -->
         <Style TargetType="ScrollBar">
             <Setter Property="Background" Value="{StaticResource DkBgBrush}"/>
             <Setter Property="Template">

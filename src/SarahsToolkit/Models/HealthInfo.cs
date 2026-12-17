@@ -17,8 +17,8 @@ namespace SarahsToolkit.Models
         public string MediaType { get; set; } = "";
         public string HealthStatus { get; set; } = "";
         public long SizeBytes { get; set; }
-        public int WearPercent { get; set; } = -1;   // SSD wear, -1 = unknown
-        public int TemperatureC { get; set; } = -1;  // -1 = unknown
+        public int WearPercent { get; set; } = -1;
+        public int TemperatureC { get; set; } = -1;
     }
 
     public class WindowsUpdateInfo

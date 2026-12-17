@@ -7,10 +7,6 @@ using SarahsToolkit.Models;
 
 namespace SarahsToolkit.Services
 {
-    /// <summary>
-    /// Upcoming game releases for the right-rail feed. Reads the bundled
-    /// Data/game_releases.json, drops anything already released, soonest first.
-    /// </summary>
     public class GameFeedService
     {
         private readonly string _jsonPath;

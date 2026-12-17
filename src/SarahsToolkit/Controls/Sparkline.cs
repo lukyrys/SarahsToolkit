@@ -4,9 +4,6 @@ using System.Windows.Media;
 
 namespace SarahsToolkit.Controls
 {
-    // A tiny dependency-free sparkline: draws a line + soft fill from an
-    // array of samples (oldest -> newest). NaN values break the line so
-    // missing samples render as gaps, not zeroes.
     public sealed class Sparkline : FrameworkElement
     {
         public static readonly DependencyProperty ValuesProperty =
@@ -43,8 +40,6 @@ namespace SarahsToolkit.Controls
             set => SetValue(FillOpacityProperty, value);
         }
 
-        // false = fixed 0..100 scale (percent vitals); true = scale to the
-        // max value in the buffer (network Mbps, ping ms).
         public bool AutoScale
         {
             get => (bool)GetValue(AutoScaleProperty);
@@ -66,7 +61,7 @@ namespace SarahsToolkit.Controls
                 foreach (var v in values)
                     if (!double.IsNaN(v) && v > max) max = v;
                 if (max <= 0) return;
-                max *= 1.15; // headroom so peaks don't touch the top edge
+                max *= 1.15;
             }
 
             var lineColor = LineColor;
@@ -113,7 +108,6 @@ namespace SarahsToolkit.Controls
 
             foreach (var fig in fill.Figures)
             {
-                // close each fill figure back down to the bottom edge
                 var lastSeg = fig.Segments[fig.Segments.Count - 1] as LineSegment;
                 if (lastSeg != null)
                     fig.Segments.Add(new LineSegment(new Point(lastSeg.Point.X, h), true));

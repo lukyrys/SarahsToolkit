@@ -12,16 +12,6 @@ namespace SarahsToolkit.Services
         public string Error { get; set; }
     }
 
-    /// <summary>
-    /// Runs a PowerShell script from a temp file that is always deleted afterwards,
-    /// so no helper artifacts are left on the machine. Never throws: a startup or
-    /// temp-file failure returns an error result (ExitCode -1) instead, so an
-    /// unguarded async void caller can't be killed by it.
-    /// NOTE on timeouts: only powershell.exe itself is killed. Children the
-    /// script spawned (e.g. sfc.exe, DISM) are not in a job object and may
-    /// keep running after a timeout; callers that need a hard stop should
-    /// wait on the child process they care about themselves.
-    /// </summary>
     public static class PowerShellRunner
     {
         public static PowerShellResult RunScript(string scriptBody, int timeoutMinutes = 10)
@@ -29,7 +19,6 @@ namespace SarahsToolkit.Services
             return RunScript(scriptBody, TimeSpan.FromMinutes(timeoutMinutes));
         }
 
-        /// <summary>Same runner with a sub-minute timeout (state reads).</summary>
         public static PowerShellResult RunScript(string scriptBody, TimeSpan timeout)
         {
             string tempFile = Path.Combine(Path.GetTempPath(),
@@ -65,7 +54,7 @@ namespace SarahsToolkit.Services
                         try { p.Kill(); } catch { }
                         return new PowerShellResult { ExitCode = 99, Output = output.ToString(), Error = "Timed out." };
                     }
-                    p.WaitForExit(); // drain async output handlers
+                    p.WaitForExit();
                     return new PowerShellResult
                     {
                         ExitCode = p.ExitCode,

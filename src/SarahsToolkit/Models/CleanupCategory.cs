@@ -9,11 +9,9 @@ namespace SarahsToolkit.Models
         public string Description { get; set; }
         public bool QuickClean { get; set; }
         public List<string> Paths { get; set; } = new List<string>();
-        public string Special { get; set; } // "recyclebin" or null
+        public string Special { get; set; }
         public List<string> StopServices { get; set; } = new List<string>();
         public List<string> StartServices { get; set; } = new List<string>();
-        // Directories under a cleaned path that are never scanned or
-        // deleted (e.g. %TEMP%\.net, which the .NET runtime uses live).
         public List<string> ExcludeDirs { get; set; } = new List<string>();
     }
 }

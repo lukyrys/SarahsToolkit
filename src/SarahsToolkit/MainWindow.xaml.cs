@@ -44,7 +44,6 @@ namespace SarahsToolkit
         private readonly DuplicateFinderService _dups = new DuplicateFinderService();
         private List<DuplicateGroup> _dupGroups = new List<DuplicateGroup>();
         private CancellationTokenSource _dupCts;
-        // Last completed clean, for the shareable report.
         private string _reportMode = "";
         private long _reportBytes, _reportFiles, _reportSkipped;
         private double _reportSeconds;
@@ -55,13 +54,9 @@ namespace SarahsToolkit
         private bool _perfSampling;
         private System.Windows.Forms.NotifyIcon _tray;
         private bool _allowClose;
-        // Stops the wake watcher when the window is really closing. Read
-        // on the watcher thread, written on the UI thread.
         private volatile bool _wakeStop;
 
         private List<TweakDefinition> _tweakDefs = new List<TweakDefinition>();
-        // tweak id -> names of other tweaks that write the same registry value
-        // with different data (the last one applied wins).
         private readonly Dictionary<string, List<string>> _tweakConflicts =
             new Dictionary<string, List<string>>();
         private List<PresetDefinition> _presetDefs = new List<PresetDefinition>();
@@ -69,8 +64,6 @@ namespace SarahsToolkit
         private readonly Dictionary<string, TextBlock> _presetRatingLabels =
             new Dictionary<string, TextBlock>();
         private List<DebloatApp> _debloatApps = new List<DebloatApp>();
-        // True when the debloat list failed to load (finding 9): the
-        // Debloat page must say so instead of "all good, none installed".
         private bool _debloatLoadFailed;
         private List<ServiceDefinition> _serviceDefs = new List<ServiceDefinition>();
         private readonly List<Tuple<CheckBox, TextBlock>> _serviceRows = new List<Tuple<CheckBox, TextBlock>>();
@@ -79,10 +72,6 @@ namespace SarahsToolkit
         private readonly GameFeedService _games = new GameFeedService();
         private readonly VitalsService _vitals = new VitalsService();
         private readonly HealthService _health = new HealthService();
-        // AI tab (right rail): nothing AI-related loads at startup.
-        // Specs are fetched the first time the tab is opened (or Ask is
-        // pressed), and tweak states are only read when a plan is built
-        // — the tab costs nothing while the Releases tab is showing.
         private readonly AiPlanService _aiPlan = new AiPlanService();
         private Task _aiSpecsTask;
         private bool _aiSpecsLoaded;
@@ -98,8 +87,6 @@ namespace SarahsToolkit
         private DispatcherTimer _dashTimer;
         private bool _dashboardLoading;
         private CancellationTokenSource _cleanCts;
-        // True while an analyze or clean is running (finding 4): a
-        // scheduled clean must not start on top of a manual one.
         private bool _cleanRunning;
         private bool _buildingUi;
 
@@ -129,25 +116,17 @@ namespace SarahsToolkit
             SourceInitialized += MainWindow_SourceInitialized;
             StateChanged += MainWindow_StateChanged;
             MainWindow_StateChanged(null, null);
-            // Restore the window where the user left it (size, position,
-            // maximized) instead of always opening 1340x700 centered.
             _settings.Load();
             RestoreWindowGeometry();
-            // Let Windows shut down / restart without being trapped in the tray.
             Application.Current.SessionEnding += (s, e) => _allowClose = true;
         }
-
-        // ---------- Window geometry (remember size & position) ----------
 
         private void RestoreWindowGeometry()
         {
             var s = _settings.Settings;
-            var wa = SystemParameters.WorkArea; // primary monitor, in DIPs
+            var wa = SystemParameters.WorkArea;
             if (!s.WindowGeometrySaved)
             {
-                // No saved position: center on the primary monitor.
-                // (CenterScreen would center on the monitor with the
-                // mouse cursor instead — the splash did exactly that.)
                 WindowStartupLocation = WindowStartupLocation.Manual;
                 Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
                 Top = (SystemParameters.PrimaryScreenHeight - Height) / 2;
@@ -155,10 +134,6 @@ namespace SarahsToolkit
             }
             double w = Math.Max(s.WindowWidth, MinWidth);
             double h = Math.Max(s.WindowHeight, MinHeight);
-            // All windows start on the main monitor: clamp the saved
-            // position into the primary monitor's working area (keeps
-            // the size). A window last closed on the other monitor
-            // comes back on the main one instead.
             w = Math.Min(w, wa.Width);
             h = Math.Min(h, wa.Height);
             double left = Math.Max(wa.Left, Math.Min(s.WindowLeft, wa.Right - w));
@@ -174,8 +149,6 @@ namespace SarahsToolkit
         private void SaveWindowGeometry()
         {
             if (WindowState == WindowState.Minimized) return;
-            // When maximized, save the normal (restore) bounds, not the
-            // maximized ones, so the next launch restores the right size.
             Rect bounds = WindowState == WindowState.Maximized
                 ? RestoreBounds
                 : new Rect(Left, Top, Width, Height);
@@ -189,8 +162,6 @@ namespace SarahsToolkit
             _settings.Save();
         }
 
-        // ---------- System tray ----------
-
         protected override void OnClosing(CancelEventArgs e)
         {
             if (_allowClose)
@@ -202,8 +173,6 @@ namespace SarahsToolkit
                 base.OnClosing(e);
                 return;
             }
-            // Closing the window parks the app in the tray instead of exiting,
-            // unless the user turned that off in Settings.
             if (!_settings.Settings.MinimizeToTray)
             {
                 _wakeStop = true;
@@ -218,8 +187,6 @@ namespace SarahsToolkit
             Hide();
             EnsureTrayIcon();
             _tray.Visible = true;
-            // The balloon explains the tray once, ever. It used to fire on
-            // every close, so the first few closes spammed it.
             if (!_settings.Settings.TrayBalloonShown)
             {
                 _tray.ShowBalloonTip(3000, "Sarah's Toolkit",
@@ -236,8 +203,6 @@ namespace SarahsToolkit
             _tray = new System.Windows.Forms.NotifyIcon();
             try
             {
-                // Environment.ProcessPath works for single-file apps, where
-                // Assembly.Location returns an empty string.
                 string exePath = Environment.ProcessPath;
                 if (!string.IsNullOrEmpty(exePath))
                     _tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
@@ -269,13 +234,6 @@ namespace SarahsToolkit
             Activate();
         }
 
-        // Watches the named wake event a second launch signals. A
-        // background thread, so it never keeps the process alive on a
-        // real exit; it stops when the window really closes (_wakeStop).
-        // The window stays alive while parked in the tray, so the watcher
-        // keeps running there — that is what brings the window back when
-        // the user reopens the app and the tray icon is buried in the
-        // Windows 11 overflow.
         private void StartWakeWatcher()
         {
             var wake = App.WakeEvent;
@@ -303,20 +261,14 @@ namespace SarahsToolkit
             try
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
-                // Dark title bar to match the app theme (Windows 10 1809+).
-                // The window icon (app.ico) is left alone so it shows in the title bar.
                 int dark = 1;
                 DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
                     ref dark, sizeof(int));
-                // Borderless window: edge resizing + maximized-to-work-area
-                // are handled in WndProc (the OS provides neither without
-                // standard chrome).
                 _hwndSource = HwndSource.FromHwnd(hwnd);
                 _hwndSource?.AddHook(WndProc);
             }
             catch
             {
-                // Cosmetic only; the app works fine without it.
             }
         }
 
@@ -362,11 +314,10 @@ namespace SarahsToolkit
                 try
                 {
                     var mmi = (MinMaxInfo)Marshal.PtrToStructure(lParam, typeof(MinMaxInfo));
-                    IntPtr monitor = MonitorFromWindow(hwnd, 2); // MONITOR_DEFAULTTONEAREST
+                    IntPtr monitor = MonitorFromWindow(hwnd, 2);
                     var info = new MonitorInfo { cbSize = Marshal.SizeOf(typeof(MonitorInfo)) };
                     if (GetMonitorInfo(monitor, ref info))
                     {
-                        // Maximized = work area only, so the taskbar stays visible.
                         mmi.ptMaxPosition.x = info.rcWork.left - info.rcMonitor.left;
                         mmi.ptMaxPosition.y = info.rcWork.top - info.rcMonitor.top;
                         mmi.ptMaxSize.x = info.rcWork.right - info.rcWork.left;
@@ -404,8 +355,6 @@ namespace SarahsToolkit
             return IntPtr.Zero;
         }
 
-        // ---------- Custom title bar ----------
-
         private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ClickCount == 2)
@@ -417,10 +366,6 @@ namespace SarahsToolkit
             {
                 if (WindowState == WindowState.Maximized)
                 {
-                    // Native behaviour: dragging a maximized window
-                    // restores it under the cursor and follows the drag
-                    // (how you move it to another monitor). DragMove
-                    // alone does nothing when maximized (finding 7).
                     Point rel = e.GetPosition(this);
                     Point screen = PointToScreen(rel);
                     double fracX = ActualWidth > 0 ? rel.X / ActualWidth : 0.5;
@@ -458,26 +403,20 @@ namespace SarahsToolkit
             bool max = WindowState == WindowState.Maximized;
             if (WindowBorder != null)
             {
-                // Square corners when maximized (rounded corners would show
-                // the desktop through the gaps at the screen edges).
                 WindowBorder.CornerRadius = max ? new CornerRadius(0) : new CornerRadius(8);
                 WindowBorder.BorderThickness = max ? new Thickness(0) : new Thickness(1);
             }
             if (TitleMaxButton != null)
             {
-                TitleMaxButton.Content = max ? "\uE923" : "\uE922"; // restore : maximize
+                TitleMaxButton.Content = max ? "\uE923" : "\uE922";
                 TitleMaxButton.ToolTip = max ? "Restore" : "Maximize";
             }
         }
 
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
-            // A second launch signals the wake event; this watcher is what
-            // brings the window back when it is parked in the tray.
             StartWakeWatcher();
 
-            // Clean up the update installer the updater left in %TEMP% — it has
-            // already installed by the time the app relaunches. Best effort.
             try
             {
                 string leftover = System.IO.Path.Combine(
@@ -550,7 +489,6 @@ namespace SarahsToolkit
                     "Sarah's Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
 
-            // Performance tracker: sample every 15s, log only while a known game runs.
             _perfTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
             _perfTimer.Tick += PerfTimer_Tick;
             _perfTimer.Start();
@@ -559,26 +497,15 @@ namespace SarahsToolkit
             SetStatus("Ready.");
             await RefreshDebloatInstalledAsync();
 
-            // Settings: load, apply, and honor the startup-page choice.
             _settings.Load();
             if (_settings.HadFile && !_settings.LoadedOk)
                 SetStatus("Your settings file couldn't be read, so defaults are loaded and " +
                     "won't be saved over it. Use Settings > Reset to start a fresh config.");
             ApplySettings();
 
-            // Silent update check on every launch (unless disabled in Settings):
-            // only speaks up if an update exists.
             if (_settings.Settings.CheckUpdatesOnLaunch)
                 await CheckForUpdatesOnLaunchAsync();
 
-            // Home dashboard: load on launch (Nav_Checked can fire before the pages
-            // exist, so it can't be trusted to do the first load) and keep it live
-            // with a 1-second refresh while Home is visible.
-            // Each step is independent: a failure in the snapshot, the feed or
-            // the timer must not take the others down (v2.7.7 left the feed
-            // empty and the live vitals stuck when startup aborted early).
-            // The timer starts first so the vitals run even if the snapshot
-            // or the feed is slow or fails.
             _dashboardLoaded = true;
             try
             {
@@ -607,31 +534,22 @@ namespace SarahsToolkit
                 SetStatus("Game feed unavailable: " + ex.Message);
             }
 
-            // Open on the user's chosen page.
             if (_settings.Settings.DefaultPage == "Last" &&
                 !string.IsNullOrEmpty(_settings.Settings.LastPage) &&
                 _settings.Settings.LastPage != "Home")
                 NavigateToPage(_settings.Settings.LastPage);
 
-            // Startup work is done: the splash can close (it also has an
-            // 8-second cap in App, so a slow step can't hold it forever).
             try { StartupComplete?.Invoke(this, EventArgs.Empty); } catch { }
 
-            // Scheduled cleaning runs after the splash has closed, in the
-            // background, so it never holds up launch.
             _ = RunScheduledCleanIfDueAsync();
         }
 
-        /// <summary>Raised when the first-launch work in MainWindow_Loaded finishes.</summary>
         public event EventHandler StartupComplete;
-
-        // ---------- Navigation ----------
 
         private async void Nav_Checked(object sender, RoutedEventArgs e)
         {
             var rb = sender as RadioButton;
             if (rb == null || rb.IsChecked != true) return;
-            // Fires during InitializeComponent before the pages exist.
             if (PageDashboard == null || PageHost == null) return;
 
             PageDashboard.Visibility = Visibility.Collapsed;
@@ -650,7 +568,6 @@ namespace SarahsToolkit
             PageAbout.Visibility = Visibility.Collapsed;
             PageSettings.Visibility = Visibility.Collapsed;
 
-            // Remember where the user was, for the "last page" startup option.
             _settings.Settings.LastPage = rb.Content.ToString();
             _settings.Save();
 
@@ -753,7 +670,6 @@ namespace SarahsToolkit
                     break;
             }
 
-            // Short fade + slide so page switches don't snap.
             foreach (var child in PageHost.Children)
             {
                 if (child is Grid page && page.Visibility == Visibility.Visible)
@@ -775,8 +691,6 @@ namespace SarahsToolkit
                 new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(150))
                 { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
         }
-
-        // ---------- Settings ----------
 
         private void ApplySettings()
         {
@@ -801,8 +715,6 @@ namespace SarahsToolkit
             }
             catch (Exception ex)
             {
-                // Applying settings must never break launch: the dashboard,
-                // the game feed and the live vitals all start after this.
                 SetStatus("Settings couldn't be fully applied: " + ex.Message);
             }
             finally { _applyingSettings = false; }
@@ -824,16 +736,12 @@ namespace SarahsToolkit
                 RootGrid.LayoutTransform = new ScaleTransform(s, s);
         }
 
-        // ---------- Accent colour ----------
-
         private class AccentTheme
         {
             public string Name;
             public string Base, Hover, Deep, Light, Selection;
         }
 
-        // Base / hover / deep / light / selection. Purple is the original
-        // palette, kept pixel-identical so existing users see no change.
         private static readonly AccentTheme[] AccentThemes = new[]
         {
             new AccentTheme { Name = "Purple", Base = "#8B5CF6", Hover = "#A78BFA", Deep = "#6D28D9", Light = "#C4B5FD", Selection = "#2E2A52" },
@@ -846,9 +754,6 @@ namespace SarahsToolkit
 
         private void ApplyAccent()
         {
-            // The accent is cosmetic: if anything goes wrong here, keep the
-            // default purple and never let it break launch (ApplySettings
-            // runs before the dashboard, the game feed and the live vitals).
             try
             {
                 string hex = _settings.Settings.AccentColor;
@@ -861,14 +766,10 @@ namespace SarahsToolkit
                     }
                 if (theme == null)
                 {
-                    // Unknown or corrupt value: fall back to purple and fix the
-                    // stored setting so it doesn't keep failing.
                     theme = AccentThemes[0];
                     _settings.Settings.AccentColor = theme.Base;
                     _settings.Save();
                 }
-                // Mutating the shared brushes re-themes every control that uses
-                // them (buttons, toggles, nav indicator, gauge, selection).
                 var res = Application.Current.Resources;
                 SetBrushColor(res, "DkAccentBrush", theme.Base);
                 SetBrushColor(res, "DkAccentHoverBrush", theme.Hover);
@@ -880,11 +781,10 @@ namespace SarahsToolkit
                 res["DkAccentDeep"] = ParseColor(theme.Deep);
                 res["DkAccentLight"] = ParseColor(theme.Light);
                 res["DkSelection"] = ParseColor(theme.Selection);
-                // The CPU sparkline uses a hardcoded purple in XAML; follow the accent.
                 if (VitalCpuGraph != null) VitalCpuGraph.LineColor = ParseColor(theme.Base);
                 UpdateAccentSwatches(theme.Base);
             }
-            catch { /* default purple stays; the accent picker can retry */ }
+            catch { }
         }
 
         private static void SetBrushColor(ResourceDictionary res, string key, string hex)
@@ -938,7 +838,6 @@ namespace SarahsToolkit
                     {
                         key.SetValue("SarahsToolkit",
                             "\"" + Process.GetCurrentProcess().MainModule.FileName + "\"");
-                        // Clear any "disabled in Task Manager" flag, so ON really means ON.
                         using (var approved = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
                             @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", true))
                             approved?.DeleteValue("SarahsToolkit", false);
@@ -1052,7 +951,6 @@ namespace SarahsToolkit
             }
         }
 
-        // Shows the app's total disk footprint: program files + settings/logs.
         private void RefreshStorageLabel()
         {
             try
@@ -1139,8 +1037,6 @@ namespace SarahsToolkit
             }
         }
 
-        // ---------- Dashboard ----------
-
         private void DashTimer_Tick(object sender, EventArgs e)
         {
             if (WindowState == WindowState.Minimized) return;
@@ -1186,7 +1082,7 @@ namespace SarahsToolkit
                         : _vitals.PingMs >= 150 ? DotColor.Red
                         : _vitals.PingMs >= 80 ? DotColor.Amber : DotColor.Green);
             }
-            catch { /* vitals are best-effort; never break the dashboard */ }
+            catch { }
             finally { _vitalsUpdating = false; }
         }
 
@@ -1212,8 +1108,6 @@ namespace SarahsToolkit
             }
             graph.Values = history;
         }
-
-        // ---------- Health ----------
 
         private async Task LoadHealthAsync()
         {
@@ -1384,8 +1278,6 @@ namespace SarahsToolkit
             _dashboardLoading = true;
             try
             {
-                // Top process lists refresh on their own slower cadence so the
-                // 1-second snapshot loop stays light (GPU sampling takes ~2s).
                 if ((DateTime.UtcNow - _topProcsAt).TotalSeconds >= 10)
                 {
                     _topProcsAt = DateTime.UtcNow;
@@ -1435,14 +1327,11 @@ namespace SarahsToolkit
                     RebootBanner.Visibility = Visibility.Collapsed;
                 }
 
-                // Boot time card: the event-log read is cheap but not 1-second cheap.
                 if (!quiet || (DateTime.UtcNow - _bootStatsAt).TotalSeconds >= 60)
                 {
                     _bootStatsAt = DateTime.UtcNow;
                     RefreshBootCardAsync();
                 }
-                // Health score: fast inputs are free, the deep checks run on a
-                // 5-minute cadence in the background.
                 RefreshHealthScoreAsync(snap);
 
                 if (!quiet) SetStatus("Ready.");
@@ -1485,7 +1374,7 @@ namespace SarahsToolkit
                         : stats.LatestSec <= 60 ? DotColor.Amber : DotColor.Red);
                 });
             }
-            catch { /* card keeps its previous value */ }
+            catch { }
         }
 
         private async void RefreshHealthScoreAsync(DashboardSnapshot snap)
@@ -1570,7 +1459,7 @@ namespace SarahsToolkit
                 var fixesCopy = fixes;
                 Dispatcher.Invoke(() => RenderHealthScore(scoreCopy, fixesCopy));
             }
-            catch { /* score keeps its previous value */ }
+            catch { }
         }
 
         private void RenderHealthScore(int score, List<Tuple<string, string>> fixes)
@@ -1603,8 +1492,6 @@ namespace SarahsToolkit
             }
         }
 
-        // ---------- Animated health score ----------
-
         private DispatcherTimer _scoreTimer;
         private int _scoreAnimFrom, _scoreAnimTo;
         private DateTime _scoreAnimStart;
@@ -1635,7 +1522,6 @@ namespace SarahsToolkit
                         if (HealthScoreNum != null) HealthScoreNum.Text = _scoreAnimTo.ToString();
                         return;
                     }
-                    // Ease-out: fast start, gentle landing.
                     double eased = 1 - Math.Pow(1 - t, 3);
                     int val = _scoreAnimFrom + (int)Math.Round((_scoreAnimTo - _scoreAnimFrom) * eased);
                     if (HealthScoreNum != null) HealthScoreNum.Text = val.ToString();
@@ -1671,8 +1557,6 @@ namespace SarahsToolkit
             _ = LoadDashboardAsync();
         }
 
-        // ---------- Top processes (Home): memory / CPU / GPU ----------
-
         private DateTime _topProcsAt = DateTime.MinValue;
 
         private async Task RefreshTopProcsAsync()
@@ -1694,7 +1578,7 @@ namespace SarahsToolkit
                 items = ParseProcLines(r.Output);
             }
             catch { return; }
-            if (items.Count == 0) return; // keep the old list on failure
+            if (items.Count == 0) return;
             FillProcPanel(TopMemPanel, items, v =>
                 v >= 1024 ? (v / 1024).ToString("0.0") + " GB" : ((int)v).ToString("N0") + " MB");
         }
@@ -1720,7 +1604,7 @@ namespace SarahsToolkit
                 items = ParseProcLines(r.Output);
             }
             catch { return; }
-            if (items.Count == 0) return; // keep the old list on failure
+            if (items.Count == 0) return;
             FillProcPanel(TopCpuPanel, items, v => v.ToString("0.0") + "%");
         }
 
@@ -1819,8 +1703,6 @@ namespace SarahsToolkit
             }
         }
 
-        // ---------- Game ping test (Network) ----------
-
         private async void PingTest_Click(object sender, RoutedEventArgs e)
         {
             PingResultsPanel.Children.Clear();
@@ -1877,8 +1759,6 @@ namespace SarahsToolkit
             }
             SetStatus("Ping test complete.");
         }
-
-        // ---------- Game release feed (right rail) ----------
 
         private void BuildGameFeed()
         {
@@ -1968,8 +1848,6 @@ namespace SarahsToolkit
             }
             catch (Exception ex)
             {
-                // The sidebar must never break the app, but a silent empty
-                // rail looks like "no games" — say so instead.
                 GameFeedCount.Text = "Couldn't load the feed";
                 GameFeedPanel.Children.Add(new TextBlock
                 {
@@ -2007,8 +1885,6 @@ namespace SarahsToolkit
             await RunSpeedTestAsync();
         }
 
-        // ---------- AI tab (right rail) ----------
-
         private void RailTab_Click(object sender, RoutedEventArgs e)
         {
             bool ai = string.Equals((string)((Button)sender).Tag, "AI",
@@ -2021,8 +1897,6 @@ namespace SarahsToolkit
             RailAiTab.Background = ai ? accent : control;
             RailReleasesTab.FontWeight = ai ? FontWeights.Normal : FontWeights.SemiBold;
             RailAiTab.FontWeight = ai ? FontWeights.SemiBold : FontWeights.Normal;
-            // First open starts the spec read in the background so Ask is
-            // instant; nothing was fetched before this point.
             if (ai) _ = EnsureAiSpecsAsync();
         }
 
@@ -2034,7 +1908,6 @@ namespace SarahsToolkit
 
         private void AiRequestBox_KeyDown(object sender, KeyEventArgs e)
         {
-            // Enter asks (Shift+Enter keeps the newline).
             if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
             {
                 e.Handled = true;
@@ -2048,9 +1921,6 @@ namespace SarahsToolkit
             _ = BuildAiPlanAsync();
         }
 
-        // Fetches the spec snapshot + battery once, on first use. A failed
-        // read must not block the tab: the plan falls back to the request
-        // alone, with a note saying so.
         private Task EnsureAiSpecsAsync()
         {
             if (_aiSpecsLoaded) return Task.CompletedTask;
@@ -2103,8 +1973,6 @@ namespace SarahsToolkit
             AiPlan plan;
             try
             {
-                // Tweak states are only read here, on Ask — never at
-                // startup and never while the Releases tab is showing.
                 plan = await Task.Run(() =>
                     _aiPlan.BuildPlan(request, _tweakDefs, _tweaks, _aiSnap, _aiHasBattery));
             }
@@ -2187,9 +2055,6 @@ namespace SarahsToolkit
             AiStatus.Text = "Applying…";
             int applied = 0, failed = 0;
             var errors = new List<string>();
-            // Same order rule as presets (finding 1): the Ultimate
-            // Performance plan switch must run before any plan-scoped
-            // power setting, regardless of the plan's order.
             var ordered = selected.OrderBy(t =>
                 string.Equals(t.Id, "power.ultimatePerf", StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList();
             await Task.Run(() =>
@@ -2201,28 +2066,20 @@ namespace SarahsToolkit
                     catch (Exception ex) { failed++; errors.Add(tw.Name + ": " + ex.Message); }
                 }
             });
-            // _tweaks.Apply already records the power backup (same path
-            // presets use), so reverting from Optimize still restores
-            // the user's own values.
             string result = applied > 0 ? "Applied " + applied + (applied == 1 ? " tweak" : " tweaks") : "Nothing applied";
             if (failed > 0) result += ", " + failed + " failed";
             if (needsReboot && applied > 0) result += ". Restart Windows for full effect";
             if (failed > 0)
                 MessageBox.Show("Some changes failed:\n" + string.Join("\n", errors),
                     "Sarah's Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning);
-            // Re-sync the Optimize/Customize/Security toggles and the
-            // preset ratings, like a preset apply does.
             BuildTweakTab(OptimizePanel, new[] { "Privacy", "Gaming", "Performance", "Network", "Power", "AI", "GPU" });
             BuildTweakTab(CustomizePanel, new[] { "Theme", "Taskbar", "Explorer", "Start" });
             BuildTweakTab(SecurityTweaksPanel, new[] { "Security" });
             RefreshPresetRatings();
-            // Re-check states so applied tweaks leave the plan.
             await BuildAiPlanAsync();
             AiStatus.Text = result + ".";
             AiAskButton.IsEnabled = true;
         }
-
-        // ---------- Tweaks (toggle switches) ----------
 
         private void BuildTweakTab(StackPanel panel, string[] categories)
         {
@@ -2343,8 +2200,6 @@ namespace SarahsToolkit
             }
         }
 
-        // Two tweaks conflict when their Apply operations write different data to
-        // the same registry value — applying both means the last one silently wins.
         private void BuildConflictMap()
         {
             _tweakConflicts.Clear();
@@ -2374,7 +2229,7 @@ namespace SarahsToolkit
                     .Select(o => (o.Data ?? "<delete>").ToUpperInvariant())
                     .Distinct()
                     .ToList();
-                if (dataGroups.Count < 2) continue; // same value, no real conflict
+                if (dataGroups.Count < 2) continue;
                 foreach (var tw in writers)
                     _tweakConflicts[tw.Id] = writers.Where(o => o != tw)
                         .Select(o => o.Name).Distinct().ToList();
@@ -2437,8 +2292,6 @@ namespace SarahsToolkit
                     "Sarah's Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
-
-        // ---------- Presets (visual cards) ----------
 
         private static readonly Dictionary<string, string> PresetDotColors =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -2553,8 +2406,6 @@ namespace SarahsToolkit
             }
         }
 
-        // The rating is measured live on this PC: the share of the preset's
-        // improvements that are not active yet. More pending = more it helps.
         private static string ImpactRatingText(PresetImpact impact)
         {
             if (impact.Measurable == 0)
@@ -2595,9 +2446,6 @@ namespace SarahsToolkit
 
             int applied = 0, reverted = 0, failed = 0;
             var errors = new List<string>();
-            // Plan-scoped power settings are written to the active plan, so
-            // the plan switch must run before any of them — regardless of
-            // the order in presets.json (finding 1).
             var applyIds = (preset.Tweaks ?? Enumerable.Empty<string>())
                 .OrderBy(id => string.Equals(id, "power.ultimatePerf", StringComparison.OrdinalIgnoreCase) ? 0 : 1);
             foreach (string id in applyIds)
@@ -2626,7 +2474,6 @@ namespace SarahsToolkit
             if (failed > 0)
                 MessageBox.Show("Some preset changes failed:\n" + string.Join("\n", errors),
                     "Sarah's Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning);
-            // Re-sync the Optimize/Customize/Security toggles and the ratings.
             BuildTweakTab(OptimizePanel, new[] { "Privacy", "Gaming", "Performance", "Network", "Power", "AI", "GPU" });
             BuildTweakTab(CustomizePanel, new[] { "Theme", "Taskbar", "Explorer", "Start" });
             BuildTweakTab(SecurityTweaksPanel, new[] { "Security" });
@@ -2634,8 +2481,6 @@ namespace SarahsToolkit
             _ = RecordBootBaselineAsync(preset);
         }
 
-        // Snapshot boot performance when a preset is applied, so the next
-        // boots can be measured against it (see UpdatePresetBootImpactAsync).
         private async Task RecordBootBaselineAsync(PresetDefinition preset)
         {
             try
@@ -2678,7 +2523,7 @@ namespace SarahsToolkit
                         PresetBootImpact.Visibility = Visibility.Collapsed;
                         return;
                     }
-                    double delta = s.BootBaselineAvgSec - stats.AvgSec; // + = faster now
+                    double delta = s.BootBaselineAvgSec - stats.AvgSec;
                     string change = Math.Abs(delta) < 0.5 ? "about the same"
                         : Math.Abs(delta).ToString("0") + "s " +
                           (delta > 0 ? "faster" : "slower");
@@ -2695,8 +2540,6 @@ namespace SarahsToolkit
             catch { }
         }
 
-        // ---------- Cleanup: analyze + determinate clean + summary ----------
-
         private void CleanMode_Changed(object sender, RoutedEventArgs e)
         {
             if (ModeHint == null) return;
@@ -2704,7 +2547,6 @@ namespace SarahsToolkit
             ModeHint.Text = quick
                 ? "Quick Clean targets the fast, safe temp locations. Full Clean covers every category below."
                 : "Full Clean covers every category below. This takes longer than Quick Clean.";
-            // Mode changed -> any previous analysis no longer applies.
             _analyses.Clear();
             CatList.Children.Clear();
             CatCard.Visibility = Visibility.Collapsed;
@@ -2720,8 +2562,6 @@ namespace SarahsToolkit
 
         private async Task AnalyzeAsync(bool silent = false, bool? quickOverride = null)
         {
-            // Re-entrancy guard (finding 4): a scheduled clean can start
-            // while a manual one runs.
             if (_cleanRunning) return;
             _cleanRunning = true;
             try
@@ -2748,11 +2588,6 @@ namespace SarahsToolkit
             var allCats = _cleanup.LoadCategories();
             if (allCats.Count == 0)
             {
-                // LoadCategories returns empty on a missing/corrupt
-                // Data\cleanup.json instead of throwing; say so plainly
-                // rather than showing a 0-category analysis (or crashing,
-                // as before). This also covers the Quick/Full Clean buttons,
-                // which route through here.
                 SetStatus("Analysis failed: cleanup data could not be loaded.");
                 if (!silent)
                     MessageBox.Show("Could not load the cleanup categories (Data\\cleanup.json is missing or corrupt). " +
@@ -2764,11 +2599,6 @@ namespace SarahsToolkit
             var cats = allCats.Where(c => !quick || c.QuickClean).ToList();
             SetStatus("Analyzing " + cats.Count + " categories...");
 
-            // Scan the categories in parallel: each one walks an
-            // independent directory tree, so on an SSD this is far
-            // faster than one at a time. Capped at 4 at once so
-            // spinning disks don't thrash. Each scan stays
-            // fault-isolated, like the old sequential loop.
             using var gate = new SemaphoreSlim(4);
             var scanTasks = cats.Select(async cat =>
             {
@@ -2795,12 +2625,6 @@ namespace SarahsToolkit
             AnalyzeButton.IsEnabled = true;
         }
 
-        /// <summary>
-        /// (Re)builds the category list rows from _analyses, in category
-        /// order. Used by Analyze and by the post-clean refresh, which
-        /// updates the numbers from the clean's own results instead of
-        /// re-walking every category.
-        /// </summary>
         private void RefreshCategoryRows()
         {
             var muted = (Brush)FindResource("DkMutedBrush");
@@ -2863,10 +2687,6 @@ namespace SarahsToolkit
             if (_cleanCts != null) _cleanCts.Cancel();
         }
 
-        // Returns true when the clean ran to completion (or there was
-        // nothing to clean); false when it was cancelled, failed, declined,
-        // or another clean was already running. The scheduled run stamps
-        // LastScheduledClean only on true (finding 1).
         private async Task<bool> CleanSelectedAsync(bool silent = false, bool? quickOverride = null)
         {
             if (_cleanRunning) return false;
@@ -2988,7 +2808,6 @@ namespace SarahsToolkit
                     CleanLog.Items.Add("=== " + filesSkipped + " files could not be deleted" +
                         (string.IsNullOrEmpty(topSkipKind) ? "" : " (" + topSkipKind + ")") + " ===");
 
-                // Post-clean summary, per category.
                 SummaryList.Children.Clear();
                 var muted = (Brush)FindResource("DkMutedBrush");
                 foreach (var pc in perCat)
@@ -3022,18 +2841,12 @@ namespace SarahsToolkit
                 _reportCats = new List<Tuple<string, long, long, long, string>>(perCat);
 
                 SetStatus("Clean complete: " + FormatBytes(bytesFreed) + " freed.");
-                // Record it for the Schedule page stats (this week / all time).
                 _cleanHistory.Record(bytesFreed, silent ? "Scheduled" : mode);
                 RefreshSchedulePage();
                 if (!silent)
                     MessageBox.Show(mode + " complete.\n" + FormatBytes(bytesFreed) + " freed in " +
                         filesDeleted + " files.", "Sarah's Toolkit", MessageBoxButton.OK,
                         MessageBoxImage.Information);
-                // No follow-up re-analyze: it re-walked every category a
-                // third time (analyze -> clean -> re-analyze) just to show
-                // ~0 remaining. The clean already measured what was freed
-                // per category, so update the list from that instead.
-                // Skipped files stay counted in the remainder.
                 foreach (var pc in perCat)
                 {
                     var a = _analyses.FirstOrDefault(x => x.Cat.Name == pc.Item1);
@@ -3074,8 +2887,6 @@ namespace SarahsToolkit
             CancelCleanButton.IsEnabled = running;
             if (running) ProgressCard.Visibility = Visibility.Visible;
         }
-
-        // ---------- Scheduled cleaning ----------
 
         private static readonly string[] ScheduleOptions =
             { "Off", "Startup", "Daily", "Weekly", "Monthly" };
@@ -3123,7 +2934,6 @@ namespace SarahsToolkit
                     " · Next run around " + next.ToString("MMM d, h:mm tt") + ".";
             }
 
-            // Recent cleans, newest first (up to 8).
             ScheduleHistoryList.Children.Clear();
             var muted = (Brush)FindResource("DkMutedBrush");
             var recent = _cleanHistory.Records.Reverse().Take(8).ToList();
@@ -3160,9 +2970,6 @@ namespace SarahsToolkit
             }
         }
 
-        /// <summary>Decides whether a scheduled clean is due, and runs it
-        /// silently in the background if so. Called after the splash has
-        /// closed so it never holds up launch.</summary>
         private async Task RunScheduledCleanIfDueAsync()
         {
             string freq = _settings.Settings.ScheduledClean;
@@ -3194,19 +3001,11 @@ namespace SarahsToolkit
             if (ScheduleRunNowButton != null) ScheduleRunNowButton.IsEnabled = false;
             try
             {
-                // AnalyzeAsync pops a dialog when the cleanup data can't be
-                // loaded; a scheduled run must stay silent, so check first.
                 if (_cleanup.LoadCategories().Count == 0) return;
-                // Run as Quick Clean without touching the user's Cleanup
-                // page: the mode is a parameter now, so the radio button
-                // stays where they left it and their analysis survives.
                 try { await AnalyzeAsync(silent: true, quickOverride: true); }
                 catch { return; }
                 if (_analyses == null || _analyses.Count == 0) return;
                 bool ok = await CleanSelectedAsync(silent: true, quickOverride: true);
-                // Only stamp the run when it actually cleaned: a cancelled
-                // or failed run must retry next time, not a full interval
-                // later (finding 1).
                 if (ok)
                 {
                     _settings.Settings.LastScheduledClean = DateTime.Now.ToString("o");
@@ -3219,8 +3018,6 @@ namespace SarahsToolkit
                 if (ScheduleRunNowButton != null) ScheduleRunNowButton.IsEnabled = true;
             }
         }
-
-        // ---------- Duplicate finder (Tools > Files) ----------
 
         private async void FindDuplicates_Click(object sender, RoutedEventArgs e)
         {
@@ -3317,8 +3114,6 @@ namespace SarahsToolkit
             ToolsOutput.AppendText("Scan again to refresh the list.\r\n");
         }
 
-        // ---------- Shareable clean report ----------
-
         private static string FormatDuration(double seconds)
         {
             if (seconds < 60) return ((int)seconds) + "s";
@@ -3393,8 +3188,6 @@ namespace SarahsToolkit
             };
         }
 
-        // ---------- Copy buttons (paste output into Discord) ----------
-
         private void CopyCleanLog_Click(object sender, RoutedEventArgs e)
         {
             CopyItemsToClipboard(CleanLog.Items);
@@ -3418,8 +3211,6 @@ namespace SarahsToolkit
             if (!string.IsNullOrEmpty(text))
                 Clipboard.SetText(text);
         }
-
-        // ---------- Debloat ----------
 
         private void BuildDebloatList()
         {
@@ -3455,7 +3246,6 @@ namespace SarahsToolkit
                 return;
             }
             var normal = (Brush)FindResource("DkTextBrush");
-            // Only installed apps are shown at all; anything not installed is hidden.
             DebloatPanel.Children.Clear();
             foreach (var app in _debloatApps.Where(a => a.Installed))
             {
@@ -3535,8 +3325,6 @@ namespace SarahsToolkit
             BuildDebloatList();
             await RefreshDebloatInstalledAsync();
         }
-
-        // ---------- Services ----------
 
         private void BuildServicesList()
         {
@@ -3684,8 +3472,6 @@ namespace SarahsToolkit
             await RefreshServiceStatesAsync();
         }
 
-        // ---------- Tools ----------
-
         private async void Dns_Click(object sender, RoutedEventArgs e)
         {
             var btn = (Button)sender;
@@ -3734,9 +3520,6 @@ namespace SarahsToolkit
             SetGaugeTarget(0);
             try
             {
-                // Phase 1: make sure the Ookla CLI is on disk. It stays
-                // cached in %TEMP% between runs now, so this is instant
-                // after the first test and only downloads when missing.
                 string ensureError = null;
                 var ensure = await _tools.EnsureSpeedTestCliAsync();
                 foreach (var line in (ensure.Output ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
@@ -3750,9 +3533,6 @@ namespace SarahsToolkit
                 }
                 else
                 {
-                    // Phase 2: run the test. The status now says what is
-                    // actually happening instead of sitting on
-                    // "Downloading…" for the whole test.
                     SpeedDetails.Text = "Finding best server and running test (about 30 seconds)…";
                     var r = await _tools.SpeedTestCliAsync();
                     string wifi = null, result = null, url = null, error = null;
@@ -3768,9 +3548,6 @@ namespace SarahsToolkit
                         var parts = result.Split('|');
                         if (parts.Length < 4)
                         {
-                            // Malformed RESULT| line: report a partial failure
-                            // instead of throwing on parts[1..3] and reporting
-                            // the whole test as failed.
                             SpeedDetails.Text = "Speed test returned an incomplete result: " + result;
                             SpeedUrl.Text = "";
                         }
@@ -3804,8 +3581,6 @@ namespace SarahsToolkit
             }
             SpeedTestButton.IsEnabled = true;
         }
-
-        // ---------- Speed-test gauge ----------
 
         private void SetGaugeTarget(double mbps)
         {
@@ -3875,7 +3650,6 @@ namespace SarahsToolkit
                 GaugeCanvas.Children.Add(fg);
             }
 
-            // Ticks every 100 Mbps, labels every 250.
             for (int v = 0; v <= 1000; v += 100)
             {
                 double deg = 180 - 180.0 * v / 1000;
@@ -3901,7 +3675,6 @@ namespace SarahsToolkit
                 }
             }
 
-            // Needle (accent colored - only text may be white).
             double needleDeg = 180 - 180 * Math.Min(value, GaugeMaxMbps) / GaugeMaxMbps;
             Point tip = GaugePoint(cx, cy, r - 28, needleDeg);
             GaugeCanvas.Children.Add(new Line
@@ -3953,8 +3726,6 @@ namespace SarahsToolkit
                 ToolsLog("Network rescue FAILED: " + ex.Message);
             }
         }
-
-        // ---------- Diagnostics (Tools tab) ----------
 
         private void ToolsLog(string text)
         {
@@ -4030,7 +3801,6 @@ namespace SarahsToolkit
                     errors.Add(tw.Name + ": " + ex.Message);
                 }
             }
-            // Re-sync the Optimize toggles.
             BuildTweakTab(OptimizePanel, new[] { "Privacy", "Gaming", "Performance", "Network", "Power", "AI", "GPU" });
             string msg = "Recommended tweaks: " + applied + " applied";
             if (already > 0) msg += ", " + already + " already on";
@@ -4099,8 +3869,6 @@ namespace SarahsToolkit
             }
             catch (Exception ex)
             {
-                // Runs on every switch to the Security page; a failure here
-                // (e.g. PowerShell failing to start) must not kill the app.
                 DefenderStatusLabel.Text = "Could not load Defender exclusions: " + ex.Message;
             }
         }
@@ -4155,7 +3923,6 @@ namespace SarahsToolkit
             }
             try
             {
-            // The list shows censored paths; re-read the real ones and match by censored form.
             string err = "";
             var real = await Task.Run(() => DefenderExclusionService.GetExclusions(out err));
             string target = real.FirstOrDefault(p => CensorUserName(p) == shown);
@@ -4289,18 +4056,10 @@ namespace SarahsToolkit
             await RunToolAsync("SFC scan", () => _diag.SfcScanAsync());
         }
 
-        /// <summary>
-        /// True when a startup entry is already disabled via Task Manager / Settings
-        /// (flagged in the StartupApproved keys, so Win32_StartupCommand still lists it).
-        /// These are hidden from the startup manager list.
-        /// </summary>
         private static bool IsStartupEntryDisabled(string name, string location)
         {
             try
             {
-                // Scheduled tasks and UWP tasks are pre-filtered by the scan
-                // (disabled ones are never emitted), so they always count
-                // as enabled here.
                 if (location.StartsWith("SCHED:", StringComparison.OrdinalIgnoreCase) ||
                     location.StartsWith("UWP:", StringComparison.OrdinalIgnoreCase))
                     return false;
@@ -4337,11 +4096,6 @@ namespace SarahsToolkit
             catch { return false; }
         }
 
-        /// <summary>
-        /// WMI reports per-user registry startup locations as HKU\&lt;sid&gt;\...
-        /// Map the current user's SID back to HKCU so the disabled-check and the
-        /// disable flow treat it like any other per-user entry.
-        /// </summary>
         private static string NormalizeStartupLocation(string location)
         {
             try
@@ -4369,9 +4123,6 @@ namespace SarahsToolkit
                 var r = await _diag.ListStartupAsync();
                 _startupEntries.Clear();
                 ToolsLog("Idx | Name | Command");
-                // Same app registered in several places (HKCU Run, HKLM Run,
-                // Startup folder...) shows once; all locations are remembered
-                // so disabling hits every one of them.
                 var seen = new Dictionary<string, StartupEntry>(StringComparer.OrdinalIgnoreCase);
                 int visible = 0, hidden = 0, merged = 0;
                 foreach (var line in (r.Output ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
@@ -4497,12 +4248,6 @@ namespace SarahsToolkit
             }
         }
 
-        /// <summary>
-        /// Pulls the executable out of a startup command line. Handles quoted
-        /// paths ("C:\App\app.exe" --flag) and bare paths, and skips past
-        /// launcher wrappers (cmd /c, powershell -File, rundll32...) to the
-        /// first quoted path after them.
-        /// </summary>
         private static string ExtractExecutablePath(string command)
         {
             if (string.IsNullOrWhiteSpace(command)) return "";
@@ -4540,8 +4285,6 @@ namespace SarahsToolkit
             }
             return result;
         }
-
-        // ---------- Scheduled Tasks manager ----------
 
         private async void ScheduledTasks_Click(object sender, RoutedEventArgs e)
         {
@@ -4691,9 +4434,6 @@ namespace SarahsToolkit
             }
             SetStatus("Auto-troubleshoot finished.");
 
-            // Reporting is opt-in per run: the webhook URL lives in a
-            // private gist (never in the repo) and is fetched here. If it
-            // can't be reached, the report just isn't offered.
             string webhookUrl = await DiagnosticsService.FetchTroubleshootWebhookUrlAsync();
             if (string.IsNullOrWhiteSpace(webhookUrl))
             {
@@ -4735,8 +4475,6 @@ namespace SarahsToolkit
             if (confirm != MessageBoxResult.Yes) return;
             await RunToolAsync("System maintenance", () => _diag.SystemMaintenanceAsync());
         }
-
-        // ---------- Extra cleanup (Tools, not Cleanup) ----------
 
         private async void EmptyRecycleBin_Click(object sender, RoutedEventArgs e)
         {
@@ -4836,7 +4574,6 @@ namespace SarahsToolkit
             }
             catch
             {
-                // Never break launch because the update check had a bad day.
             }
         }
 
@@ -4859,21 +4596,14 @@ namespace SarahsToolkit
                 {
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("SarahsToolkit");
                     client.Timeout = TimeSpan.FromMinutes(10);
-                    // Cache-buster: the installer URL sits behind a CDN that can
-                    // otherwise keep serving the previous version's bytes.
                     string dlUrl = info.Url +
                         (info.Url.Contains("?") ? "&" : "?") +
                         "t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                    // The installer comes from the GitHub release; the manifest's encoding field says how it is stored ("raw" = plain bytes, "base64" = base64 text).
                     byte[] bytes;
                     if (string.Equals(info.Encoding, "base64", StringComparison.OrdinalIgnoreCase))
                         bytes = Convert.FromBase64String(await client.GetStringAsync(dlUrl));
                     else
                         bytes = await client.GetByteArrayAsync(dlUrl);
-                    // Integrity check, when the manifest publishes one: a
-                    // compromised or wrong manifest/CDN response must never
-                    // be executed. No hash in the manifest means no check
-                    // (older manifests predate the field).
                     if (!string.IsNullOrWhiteSpace(info.Sha256))
                     {
                         string actual;
@@ -4897,15 +4627,12 @@ namespace SarahsToolkit
                 }
                 catch (Exception launchEx)
                 {
-                    // The download worked and the file is still on disk,
-                    // so say so — a retry doesn't need to re-download
-                    // (finding 10).
                     MessageBox.Show("The update downloaded, but the installer couldn't be launched:\n" + launchEx.Message,
                         "Sarah's Toolkit", MessageBoxButton.OK, MessageBoxImage.Warning);
                     SetStatus("Ready.");
                     return;
                 }
-                _allowClose = true; // don't get parked in the tray; really exit
+                _allowClose = true;
                 Application.Current.Shutdown();
             }
             catch (Exception ex)
@@ -4915,8 +4642,6 @@ namespace SarahsToolkit
                 SetStatus("Ready.");
             }
         }
-
-        // ---------- Performance tracker ----------
 
         private async void PerfTimer_Tick(object sender, EventArgs e)
         {
@@ -5032,8 +4757,6 @@ namespace SarahsToolkit
                 : "No idle baseline recorded.";
         }
 
-        // ---------- Dev ----------
-
         private void DevLogLine(string text)
         {
             DevLog.Items.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + text);
@@ -5071,9 +4794,6 @@ namespace SarahsToolkit
                 int dupes = tweaks.GroupBy(t => t.Id).Count(g => g.Count() > 1);
                 int scriptTweaks = tweaks.Count(t => !string.IsNullOrWhiteSpace(t.ApplyScript) ||
                     !string.IsNullOrWhiteSpace(t.CheckScript));
-                // Script tweaks (powercfg / fsutil / per-adapter) must be fully
-                // reversible and readable: an apply script needs a revert script
-                // and a check (script or registry) so the toggle can show state.
                 int scriptBad = tweaks.Count(t =>
                     (!string.IsNullOrWhiteSpace(t.ApplyScript) ||
                      !string.IsNullOrWhiteSpace(t.CheckScript)) &&
@@ -5135,11 +4855,6 @@ namespace SarahsToolkit
 
             try
             {
-                // A preset that switches power plans must do so before any
-                // plan-scoped setting is written (finding 1): on apply the
-                // switch goes first, on revert it goes last. For RevertAll
-                // presets the order comes from tweaks.json, so that file
-                // must list the plan switch before the plan-scoped tweaks.
                 var presets = _presets.LoadPresets();
                 string[] planScoped = { "power.coreParking", "power.pcieAspm", "power.usbSuspend", "power.wifiPerf" };
                 int violations = 0;
@@ -5178,10 +4893,6 @@ namespace SarahsToolkit
 
             try
             {
-                // Settings export/import round-trip: write the live settings
-                // out through ExportTo, read them back through ImportFrom
-                // into a throwaway instance on a temp folder, and confirm
-                // nothing is lost. This exercises the real file paths.
                 string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "stk_settings_test_" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(tmp);
                 try
@@ -5255,7 +4966,6 @@ namespace SarahsToolkit
                 using (var client = new HttpClient())
                 {
                     client.Timeout = TimeSpan.FromMinutes(10);
-                    // Mirror the real updater: base64 for old manifests, raw bytes otherwise.
                     byte[] bytes;
                     if (string.Equals(info.Encoding, "base64", StringComparison.OrdinalIgnoreCase))
                         bytes = Convert.FromBase64String(await client.GetStringAsync(dlUrl));
@@ -5314,8 +5024,6 @@ namespace SarahsToolkit
             });
         }
 
-        // ---------- Dev self-checks ----------
-
         private void DevPagesCheck()
         {
             DevLogLine("--- Pages ---");
@@ -5342,7 +5050,6 @@ namespace SarahsToolkit
             DevLogLine("--- Live vitals ---");
             try
             {
-                // Sparkline smoke test: construct + feed values, no render needed.
                 var spark = new Controls.Sparkline
                 {
                     Values = new double[] { 10, 20, double.NaN, 40 },
@@ -5448,8 +5155,6 @@ namespace SarahsToolkit
             }
             catch (Exception ex) { DevLogLine("FAIL: Windows Update query: " + ex.Message); }
 
-            // Maintenance buttons exist and are wired; the actions themselves are
-            // never run here because this suite promises not to change the system.
             bool wired = MaintRetrimBtn != null && MaintDismBtn != null && MaintSfcBtn != null;
             DevLogLine(wired ? "PASS: maintenance buttons wired (actions not run here)"
                 : "FAIL: maintenance buttons missing");
@@ -5462,18 +5167,11 @@ namespace SarahsToolkit
             await DevHealthCheckAsync();
         }
 
-        // ---------- Helpers ----------
-
         private void SetStatus(string text)
         {
             StatusText.Text = text;
         }
 
-        /// <summary>
-        /// Replaces the current Windows user name in a path with *** so logs
-        /// never leak it, e.g. C:\Users\conpl\AppData\... becomes
-        /// C:\Users\***\AppData\...
-        /// </summary>
         private static string CensorUserName(string text)
         {
             if (string.IsNullOrEmpty(text)) return text;
@@ -5495,7 +5193,6 @@ namespace SarahsToolkit
             }
             catch
             {
-                // Cosmetic only; never break output over it.
             }
             return text;
         }

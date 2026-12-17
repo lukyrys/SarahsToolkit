@@ -2,8 +2,8 @@ namespace SarahsToolkit.Models
 {
     public class DebloatApp
     {
-        public string Id { get; set; }   // Appx package name pattern
-        public string Name { get; set; } // Friendly display name
+        public string Id { get; set; }
+        public string Name { get; set; }
         public bool Installed { get; set; }
     }
 }

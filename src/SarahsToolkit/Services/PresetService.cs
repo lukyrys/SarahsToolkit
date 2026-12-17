@@ -24,11 +24,6 @@ namespace SarahsToolkit.Services
                 ?? new List<PresetDefinition>();
         }
 
-        // Measures how much of the preset is not yet active on this PC.
-        // Only vendor-neutral tweaks are referenced by presets, so this is
-        // meaningful on NVIDIA, AMD and Intel machines alike.
-        // "Tweaks" count as pending while not applied; "Revert" entries count
-        // as pending while still applied.
         public PresetImpact Evaluate(PresetDefinition preset,
             List<TweakDefinition> tweaks, TweakService tweakService)
         {
@@ -56,7 +51,6 @@ namespace SarahsToolkit.Services
             return impact;
         }
 
-        /// <summary>Expands a preset's revert list (RevertAll = every known tweak).</summary>
         public static IEnumerable<string> ResolveRevertIds(PresetDefinition preset,
             List<TweakDefinition> tweaks)
         {

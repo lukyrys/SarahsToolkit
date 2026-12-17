@@ -8,14 +8,6 @@ using System.Threading.Tasks;
 
 namespace SarahsToolkit.Services
 {
-    // Vendor-neutral live system vitals, sampled once per second.
-    // CPU/RAM/disk/network come from PerformanceCounter (works on AMD,
-    // Intel and NVIDIA machines alike); GPU uses the "GPU Engine" counter
-    // category that Windows maintains per 3D engine, so it is also
-    // vendor-neutral. Anything unavailable on a machine degrades to NaN
-    // and the UI hides that vital instead of showing garbage.
-    // All counter reads happen on a background thread; the UI thread only
-    // reads the latest snapshot and the history buffers.
     public sealed class VitalsService : IDisposable
     {
         public const int HistoryLength = 60;
@@ -34,10 +26,8 @@ namespace SarahsToolkit.Services
         private List<PerformanceCounter> _gpuEngines;
         private int _gpuRefreshCountdown;
         private readonly Ping _ping = new Ping();
-        // Samples run every second; ping at most every 30th sample so the
-        // dashboard can't cause ping spikes while gaming.
         private const int PingEverySamples = 30;
-        private int _pingCountdown = 1; // ping on the very first sample
+        private int _pingCountdown = 1;
 
         public double Cpu { get; private set; } = double.NaN;
         public double Gpu { get; private set; } = double.NaN;
@@ -89,7 +79,7 @@ namespace SarahsToolkit.Services
             try
             {
                 _cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total", true);
-                _cpu.NextValue(); // warm up; first read of an interval counter is always 0
+                _cpu.NextValue();
             }
             catch { _cpu = null; }
             try
@@ -115,7 +105,7 @@ namespace SarahsToolkit.Services
                         c.NextValue();
                         _net.Add(c);
                     }
-                    catch { /* skip this interface */ }
+                    catch { }
                 }
                 if (_net.Count == 0) _net = null;
             }
@@ -133,17 +123,15 @@ namespace SarahsToolkit.Services
                 var cat = new PerformanceCounterCategory("GPU Engine");
                 foreach (var name in cat.GetInstanceNames())
                 {
-                    // Instance names look like pid_1234_luid_0x..._eng_0_engtype_3D.
-                    // Summing the 3D engines is what Task Manager does.
                     if (name.IndexOf("engtype_3D", StringComparison.OrdinalIgnoreCase) < 0) continue;
                     try { _gpuEngines.Add(new PerformanceCounter("GPU Engine", "Utilization Percentage", name, true)); }
-                    catch { /* skip */ }
+                    catch { }
                 }
                 HasGpu = _gpuEngines.Count > 0;
                 if (!HasGpu) _gpuEngines = null;
             }
             catch { _gpuEngines = null; HasGpu = false; }
-            _gpuRefreshCountdown = 10; // engine list churns with processes; rebuild periodically
+            _gpuRefreshCountdown = 10;
         }
 
         private static double SafeRead(PerformanceCounter c)
@@ -164,10 +152,6 @@ namespace SarahsToolkit.Services
                 if (_disposed) return;
                 if (_sampling)
                 {
-                    // A counter read can block indefinitely on a broken
-                    // driver/counter registry; if a sample has been stuck
-                    // for over 15s, abandon it instead of wedging the live
-                    // vitals (and the Memory card) forever.
                     if ((DateTime.UtcNow - _samplingSince).TotalSeconds > 15)
                     {
                         _sampleGen++;
@@ -257,15 +241,11 @@ namespace SarahsToolkit.Services
                 lock (_gate)
                 {
                     if (_disposed) return;
-                    // A sample abandoned by the watchdog (stale generation)
-                    // must not overwrite a newer sample's values.
                     if (myGen != _sampleGen) return;
                     Cpu = cpu; Gpu = gpu; Ram = ram; Disk = disk; NetMbps = netMbps;
                     RamUsedGb = ramUsedGb; RamTotalGb = ramTotalGb;
                     _cpuHist.Push(cpu); _gpuHist.Push(gpu); _ramHist.Push(ram);
                     _diskHist.Push(disk); _netHist.Push(netMbps);
-                    // PingMs keeps its last value between pings so the readout
-                    // stays stable instead of flickering every second.
                     if (!double.IsNaN(ping)) { PingMs = ping; _pingHist.Push(ping); }
                 }
             }
@@ -283,7 +263,7 @@ namespace SarahsToolkit.Services
                 if (reply != null && reply.Status == IPStatus.Success)
                     return (double)reply.RoundtripTime;
             }
-            catch { /* no network or blocked ICMP */ }
+            catch { }
             return double.NaN;
         }
 

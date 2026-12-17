@@ -10,16 +10,11 @@ namespace SarahsToolkit.Services
 {
     public class BootStats
     {
-        public double LatestSec { get; set; } = double.NaN; // most recent boot duration
-        public double AvgSec { get; set; } = double.NaN;    // average of samples
+        public double LatestSec { get; set; } = double.NaN;
+        public double AvgSec { get; set; } = double.NaN;
         public int SampleCount { get; set; }
     }
 
-    /// <summary>
-    /// Reads boot performance from the Diagnostics-Performance event log
-    /// (event 100 carries BootDuration in ms) and the last boot time from WMI.
-    /// Everything is best-effort: missing logs degrade to NaN, never throw.
-    /// </summary>
     public sealed class BootService
     {
         private static readonly Regex BootDurationRe =
@@ -59,7 +54,7 @@ namespace SarahsToolkit.Services
                         }
                     }
                 }
-                catch { /* log unavailable (old Windows, permissions) */ }
+                catch { }
 
                 if (samples.Count > 0)
                 {

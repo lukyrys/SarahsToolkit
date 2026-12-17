@@ -19,7 +19,6 @@
             <ColumnDefinition Width="280"/>
         </Grid.ColumnDefinitions>
 
-        <!-- ============ Custom title bar ============ -->
         <Grid Grid.Row="0" Grid.ColumnSpan="3" Background="{StaticResource DkRailBrush}"
               MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
             <Grid.ColumnDefinitions>
@@ -52,7 +51,6 @@
                     BorderThickness="0,0,0,1" VerticalAlignment="Bottom"/>
         </Grid>
 
-        <!-- ============ VRCX-style icon rail ============ -->
         <Border Grid.Row="1" Grid.Column="0" Background="{StaticResource DkRailBrush}"
                 BorderBrush="{StaticResource DkCardBorderBrush}" BorderThickness="0,0,1,0">
             <DockPanel>
@@ -107,7 +105,6 @@
             </DockPanel>
         </Border>
 
-        <!-- ============ Main column ============ -->
         <Grid Grid.Row="1" Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -115,7 +112,6 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Header -->
             <Border Grid.Row="0" Background="{StaticResource DkBgBrush}"
                     BorderBrush="{StaticResource DkCardBorderBrush}" BorderThickness="0,0,0,1"
                     Padding="20,14,20,12">
@@ -139,10 +135,8 @@
                 </Grid>
             </Border>
 
-            <!-- Pages -->
             <Grid Grid.Row="1" x:Name="PageHost" Background="{StaticResource DkBgBrush}">
 
-                <!-- ======== Dashboard ======== -->
                 <Grid x:Name="PageDashboard" Visibility="Visible">
                     <ScrollViewer>
                         <StackPanel Margin="20">
@@ -464,7 +458,6 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ======== Health ======== -->
                 <Grid x:Name="PageHealth" Visibility="Collapsed">
                     <ScrollViewer>
                         <StackPanel Margin="20">
@@ -607,7 +600,6 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ======== Cleanup ======== -->
                 <Grid x:Name="PageCleanup" Visibility="Collapsed">
                     <ScrollViewer>
                         <StackPanel Margin="20">
@@ -696,7 +688,6 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ======== Schedule ======== -->
                 <Grid x:Name="PageSchedule" Visibility="Collapsed">
                     <ScrollViewer>
                         <StackPanel Margin="20">
@@ -753,7 +744,6 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ======== Debloat ======== -->
                 <Grid x:Name="PageDebloat" Visibility="Collapsed">
                     <DockPanel Margin="20">
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
@@ -772,7 +762,6 @@
                     </DockPanel>
                 </Grid>
 
-                <!-- ======== Services ======== -->
                 <Grid x:Name="PageServices" Visibility="Collapsed">
                     <DockPanel Margin="20">
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
@@ -793,7 +782,6 @@
                     </DockPanel>
                 </Grid>
 
-                <!-- ======== Optimize ======== -->
                 <Grid x:Name="PageOptimize" Visibility="Collapsed">
                     <DockPanel Margin="20">
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
@@ -815,7 +803,6 @@
                     </DockPanel>
                 </Grid>
 
-                <!-- ======== Presets ======== -->
                 <Grid x:Name="PagePresets" Visibility="Collapsed">
                     <ScrollViewer Margin="20">
                         <StackPanel>
@@ -828,14 +815,12 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ======== Customize ======== -->
                 <Grid x:Name="PageCustomize" Visibility="Collapsed">
                     <ScrollViewer Margin="20">
                         <StackPanel x:Name="CustomizePanel"/>
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ======== Network ======== -->
                 <Grid x:Name="PageNetwork" Visibility="Collapsed">
                     <ScrollViewer Margin="20">
                         <StackPanel>
@@ -909,7 +894,6 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ======== Security ======== -->
                 <Grid x:Name="PageSecurity" Visibility="Collapsed">
                     <ScrollViewer Margin="20">
                         <StackPanel>
@@ -944,7 +928,6 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ======== Tools ======== -->
                 <Grid x:Name="PageTools" Visibility="Collapsed">
                     <DockPanel Margin="20">
                         <StackPanel DockPanel.Dock="Top">
@@ -1086,7 +1069,6 @@
                     </DockPanel>
                 </Grid>
 
-                <!-- ======== Dev ======== -->
                 <Grid x:Name="PageDev" Visibility="Collapsed">
                     <DockPanel Margin="20">
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
@@ -1104,7 +1086,6 @@
                     </DockPanel>
                 </Grid>
 
-                <!-- ======== About ======== -->
                 <Grid x:Name="PageAbout" Visibility="Collapsed">
                     <ScrollViewer>
                         <StackPanel Margin="24" MaxWidth="640" HorizontalAlignment="Left">
@@ -1280,7 +1261,6 @@
 
             </Grid>
 
-            <!-- Status bar -->
             <StatusBar Grid.Row="2">
                 <StatusBarItem>
                     <TextBlock x:Name="StatusText" Text="Ready"/>
@@ -1288,11 +1268,9 @@
             </StatusBar>
         </Grid>
 
-        <!-- ============ Right rail: releases + AI plan tabs ============ -->
         <Border Grid.Row="1" Grid.Column="2" Background="{StaticResource DkRailBrush}"
                 BorderBrush="{StaticResource DkCardBorderBrush}" BorderThickness="1,0,0,0">
             <DockPanel>
-                <!-- Rail tabs: Releases stays the default. -->
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="14,12,14,8">
                     <Button x:Name="RailReleasesTab" Content="Releases" Tag="Releases"
                             Click="RailTab_Click" Margin="0,0,6,0" Padding="12,5"
@@ -1301,7 +1279,6 @@
                             Click="RailTab_Click" Padding="12,5"/>
                 </StackPanel>
                 <Grid>
-                    <!-- Releases view, unchanged. -->
                     <DockPanel x:Name="RailReleasesPanel">
                         <StackPanel DockPanel.Dock="Top" Margin="14,2,14,10">
                             <TextBlock Text="Upcoming releases" FontSize="14" FontWeight="SemiBold"/>
@@ -1312,8 +1289,6 @@
                             <StackPanel x:Name="GameFeedPanel" Margin="14,0,14,14"/>
                         </ScrollViewer>
                     </DockPanel>
-                    <!-- AI plan view: the XAML is here from launch, but no
-                         data work happens until the tab is first opened. -->
                     <DockPanel x:Name="RailAiPanel" Visibility="Collapsed">
                         <StackPanel DockPanel.Dock="Top" Margin="14,2,14,10">
                             <TextBlock Text="AI plan" FontSize="14" FontWeight="SemiBold"/>

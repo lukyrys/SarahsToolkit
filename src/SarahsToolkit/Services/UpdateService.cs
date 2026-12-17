@@ -22,8 +22,6 @@ namespace SarahsToolkit.Services
 
     public class UpdateService
     {
-        // Secret gist: toolkit-version.json (version manifest + installer download).
-        // Raw gist URLs need no authentication, so this works for everyone.
         private const string ManifestUrl =
             "https://gist.githubusercontent.com/omggSarahhwastaken/13c4313d895248fef6246a1d3bc1c40f/raw/toolkit-version.json";
 
@@ -36,7 +34,6 @@ namespace SarahsToolkit.Services
                 {
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("SarahsToolkit");
                     client.Timeout = TimeSpan.FromSeconds(20);
-                    // Cache-buster: gist raw URLs sit behind a CDN for a few minutes.
                     string url = ManifestUrl + "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                     string json = await client.GetStringAsync(url);
                     using (var doc = JsonDocument.Parse(json))
@@ -91,14 +88,6 @@ namespace SarahsToolkit.Services
             }
         }
 
-        // The manifest is the only thing standing between the user and
-        // whatever download URL it names, so the address is allow-listed:
-        // HTTPS to github.com (release assets) or objects.githubusercontent.com.
-        // A compromised manifest must never be able to point the updater
-        // at an arbitrary host or downgrade to plain HTTP. (The SHA-256 in
-        // the manifest only guards the download itself — it is set by the
-        // same manifest, so it can't catch a manifest that was tampered
-        // with. The gist account stays the root trust here.)
         private static bool IsTrustedDownloadUrl(string url)
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
@@ -119,10 +108,6 @@ namespace SarahsToolkit.Services
             }
         }
 
-        // True when the manifest version parses as a .NET Version after
-        // normalization. A malformed version (e.g. "2.6.0-beta") used to be
-        // swallowed by IsNewer and silently never offer the update; callers
-        // now surface this as a visible "update check failed" message.
         private static bool TryParseVersion(string v)
         {
             try { var _ = new Version(Normalize(v)); return true; }

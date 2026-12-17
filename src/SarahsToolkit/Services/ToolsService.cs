@@ -45,14 +45,6 @@ namespace SarahsToolkit.Services
                 "Optimize-Volume -DriveLetter C -ReTrim -ErrorAction SilentlyContinue; Write-Output 'ReTrim done'", 10));
         }
 
-        // The Ookla CLI lives in %TEMP% now and is only downloaded when
-        // it is missing or broken — re-downloading it on every test made
-        // each run wait on the download and fail outright when the CDN
-        // hiccupped. A --version check proves the cached copy still runs.
-        // The download and the cached exe are both pinned by SHA-256:
-        // the cached copy sits in %TEMP% under a predictable name, and
-        // without a hash check anything that can write there could swap
-        // in a different binary for this elevated app to execute.
         private const string SpeedTestZipHash =
             "13e3d888b845d301a556419e31f14ab9bff57e3f06089ef2fd3bdc9ba6841efa";
         private const string SpeedTestExeHash =
@@ -68,8 +60,6 @@ namespace SarahsToolkit.Services
             sb.Append("$exeHash = '" + SpeedTestExeHash + "'; ");
             sb.Append("try { ");
             sb.Append("if (Test-Path $exe) { ");
-            // Hash first, execute second: the --version check runs the
-            // binary, so a swapped cached copy must never reach it.
             sb.Append("$h = (Get-FileHash -Path $exe -Algorithm SHA256 -ErrorAction Stop).Hash; ");
             sb.Append("if ($h -ne $exeHash) { Remove-Item $exe -Force -ErrorAction SilentlyContinue } ");
             sb.Append("else { & $exe --version 2>$null | Out-Null; ");
@@ -105,10 +95,6 @@ namespace SarahsToolkit.Services
             sb.Append("Write-Output ('WIFI|' + $wfMsg); ");
             sb.Append("if (-not (Test-Path $exe)) { throw 'Speedtest CLI is missing. Try running the test again' }; ");
             sb.Append("$out = & $exe --accept-license --accept-gdpr --format=json --progress=no 2>$null; ");
-            // The CLI prints one JSON object per line, and can also print
-            // log lines (type "log") next to the result — joining them all
-            // into one string made ConvertFrom-Json fail on any extra line.
-            // Parse each line on its own and keep the result object.
             sb.Append("$res = $null; $errMsg = $null; ");
             sb.Append("foreach ($line in @($out)) { ");
             sb.Append("try { $o = $line | ConvertFrom-Json -ErrorAction Stop; ");

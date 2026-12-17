@@ -14,12 +14,6 @@ using SarahsToolkit.Models;
 
 namespace SarahsToolkit.Services
 {
-    /// <summary>
-    /// System diagnostics and repair tools, mirroring Sarah's Optimizer's
-    /// menu options. Results are shown in the app; the troubleshoot report
-    /// can be posted to Discord only when the user says yes each time —
-    /// nothing is ever sent silently.
-    /// </summary>
     public class DiagnosticsService
     {
         public Task<PowerShellResult> SpecsCheckAsync()
@@ -44,15 +38,6 @@ namespace SarahsToolkit.Services
 
         public Task<PowerShellResult> DriverCheckAsync()
         {
-            // Lists the drivers that matter for gaming — GPU, network, audio,
-            // Bluetooth and chipset — with version and date. The >6-month
-            // "OLD" flag applies only to GPU and network drivers, where the
-            // date actually tracks new releases; chipset/OEM drivers keep
-            // the same date for years by design, so flagging them would send
-            // the user chasing updates that don't exist. It never installs
-            // anything and never claims to know the vendor's latest version:
-            // there is no reliable local source for that, so it points at
-            // the vendor download pages.
             string script =
                 "$now = Get-Date; " +
                 "function Show-Driver($label, $ver, $dateStr, $flagOld, $note) { " +
@@ -97,9 +82,6 @@ namespace SarahsToolkit.Services
                 "$results = foreach ($t in $targets) { " +
                 "$size = 0; " +
                 "if (Test-Path -LiteralPath $t.Path) { " +
-                // Stack walk instead of EnumerateFiles(AllDirectories): a
-                // directory-junction cycle used to loop until OOM/hang.
-                // Reparse points are never descended into and depth is capped.
                 "try { $st = New-Object System.Collections.Stack; $st.Push(@{ P=$t.Path; D=0 }); " +
                 "while ($st.Count -gt 0) { $cur = $st.Pop(); " +
                 "if ($cur.D -gt 32) { continue }; " +
@@ -127,14 +109,6 @@ namespace SarahsToolkit.Services
 
         public Task<PowerShellResult> ListStartupAsync()
         {
-            // Win32_StartupCommand covers the Run/RunOnce registry keys
-            // (HKCU + HKLM) and both Startup folders. Logon scheduled tasks
-            // are enumerated separately, and packaged (UWP/MSIX) apps that
-            // declare a StartupTask in their manifest are scanned too, so
-            // the list is every auto-starting app — not just folder
-            // shortcuts. Already-disabled scheduled tasks are excluded
-            // here; registry/folder/UWP ones are filtered on the C# side
-            // via the StartupApproved keys / the SystemAppData State value.
             string script =
                 "$i = 0; " +
                 "Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue | ForEach-Object { " +
@@ -180,10 +154,6 @@ namespace SarahsToolkit.Services
                 var locs = (e.Locations != null && e.Locations.Count > 0)
                     ? e.Locations : new List<string> { e.Location };
                 sb.Append("$nm = '" + name + "'; ");
-                // The name becomes the backup key's name. A name with a
-                // backslash would make New-Item create nested keys instead
-                // of one key, and * / ? are path wildcards — sanitize the
-                // key name, but keep the real name in the 'Name' value.
                 sb.Append("$key = $nm.Replace('\\', '_').Replace('*', '_').Replace('?', '_'); ");
                 sb.Append("New-Item -Path \"$reg\\$key\" -Force -ErrorAction SilentlyContinue | Out-Null; ");
                 sb.Append("Set-ItemProperty -Path \"$reg\\$key\" -Name 'Name' -Value $nm -ErrorAction SilentlyContinue; ");
@@ -214,22 +184,12 @@ namespace SarahsToolkit.Services
             return Task.Run(() => PowerShellRunner.RunScript(sb.ToString(), 2));
         }
 
-        /// <summary>
-        /// Re-enables startup entries previously disabled by DisableStartupAsync,
-        /// reading the backup under HKCU\SOFTWARE\SarahsToolkit\DisabledStartup.
-        /// Registry entries get their Run value back, scheduled tasks are
-        /// re-enabled, UWP tasks get State=2. Startup-folder shortcuts were
-        /// never removed, so there's nothing to restore for them.
-        /// </summary>
         public Task<PowerShellResult> RestoreStartupAsync()
         {
             var sb = new StringBuilder();
             sb.Append("$reg = 'HKCU:\\SOFTWARE\\SarahsToolkit\\DisabledStartup'; ");
             sb.Append("if (-not (Test-Path $reg)) { Write-Output 'Nothing to restore.'; exit 0 }; ");
             sb.Append("Get-ChildItem $reg | ForEach-Object { ");
-            // The key name may be sanitized (see DisableStartupAsync), so
-            // read the real entry name from the stored 'Name' value first;
-            // PSChildName is only the fallback for keys that lack it.
             sb.Append("$nm = (Get-ItemProperty -Path $_.PSPath -Name 'Name' -ErrorAction SilentlyContinue).Name; if ([string]::IsNullOrEmpty($nm)) { $nm = $_.PSChildName }; ");
             sb.Append("$locs = (Get-ItemProperty -Path $_.PSPath -Name 'Location' -ErrorAction SilentlyContinue).Location; ");
             sb.Append("$cmd = (Get-ItemProperty -Path $_.PSPath -Name 'Command' -ErrorAction SilentlyContinue).Command; ");
@@ -252,8 +212,6 @@ namespace SarahsToolkit.Services
             sb.Append("Remove-Item -Path $_.PSPath -Recurse -Force -ErrorAction SilentlyContinue }; ");
             return Task.Run(() => PowerShellRunner.RunScript(sb.ToString(), 2));
         }
-
-        // ---------- Scheduled Tasks manager ----------
 
         public Task<PowerShellResult> ListScheduledTasksAsync()
         {
@@ -336,9 +294,6 @@ namespace SarahsToolkit.Services
                 "$name = Split-Path $d -Leaf; $old = $d + '.old'; " +
                 "if (-not (Test-Path -LiteralPath $d)) { $results += ($name + ': not present, nothing to reset') } " +
                 "else { " +
-                // A pre-existing .old used to make every later rename fail
-                // (target exists) while success was still reported. Clear it
-                // first so the rename can succeed, then verify it worked.
                 "if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }; " +
                 "Rename-Item -LiteralPath $d -NewName ($name + '.old') -ErrorAction SilentlyContinue; " +
                 "if (Test-Path -LiteralPath $old) { $results += ($name + ': reset') } " +
@@ -349,13 +304,6 @@ namespace SarahsToolkit.Services
             return Task.Run(() => PowerShellRunner.RunScript(script, 10));
         }
 
-        /// <summary>
-        /// Structured result of a troubleshoot run. DisplayOutput is the
-        /// tool log text (the [REPORT] marker lines are stripped out);
-        /// Issues/Fixes are what the Discord report is built from.
-        /// HasIssues is true when anything was found OR fixed, matching
-        /// the Optimizer's red-embed rule.
-        /// </summary>
         public class TroubleshootReport
         {
             public PowerShellResult Result { get; set; }
@@ -365,18 +313,9 @@ namespace SarahsToolkit.Services
             public List<string> Fixes { get; set; } = new List<string>();
         }
 
-        // Secret gist holding the troubleshoot webhook URL (one JSON file,
-        // {"webhook": "..."}). Only the gist ID lives in the repo — the URL
-        // itself is never in source, data files, or settings. Fetched at
-        // runtime; if it can't be reached the report simply isn't offered.
         private const string TroubleshootWebhookGistUrl =
             "https://gist.githubusercontent.com/omggSarahhwastaken/54a8cf8959152b4b83e107c18d7aedfd/raw/toolkit-webhook.json";
 
-        /// <summary>
-        /// Fetches the Discord webhook URL for troubleshoot reports from the
-        /// private gist. Returns null when unreachable or malformed — never
-        /// throws, so reporting just isn't offered.
-        /// </summary>
         public static async Task<string> FetchTroubleshootWebhookUrlAsync()
         {
             try
@@ -396,16 +335,10 @@ namespace SarahsToolkit.Services
                     }
                 }
             }
-            catch { /* unreachable or bad gist: reporting unavailable */ }
+            catch { }
             return null;
         }
 
-        /// <summary>
-        /// Posts a troubleshoot report as a Discord embed. Red when issues
-        /// were found or fixes applied, green when the scan came back clean.
-        /// No hardware identification — the Reporter field is the machine
-        /// name only, and the user is shown it before anything is sent.
-        /// </summary>
         public static async Task<bool> PostTroubleshootReportAsync(
             string webhookUrl, TroubleshootReport report, string version, string windowsBuild)
         {
@@ -465,11 +398,6 @@ namespace SarahsToolkit.Services
 
         public Task<TroubleshootReport> TroubleshootWithReportAsync()
         {
-            // Port of the Optimizer's auto-troubleshoot (:gen_tshoot_ps),
-            // with the Toolkit's own grouped event counts and all-disks
-            // listing kept. The script tracks issues/fixes in $issuesLog /
-            // $fixedActions and prints them as [REPORT] marker lines at the
-            // end, which the C# side parses out of the displayed output.
             string script =
                 "$issuesLog = @(); " +
                 "$fixedActions = @(); " +
@@ -587,8 +515,6 @@ namespace SarahsToolkit.Services
 
         public Task<PowerShellResult> PackageUpdaterAsync()
         {
-            // 0 = success, -1978335189 (0x8A15002B) = nothing applicable,
-            // -1978335188 (0x8A15002C) = upgrade --all completed with failures.
             string script =
                 "Write-Output 'Upgrading installed packages with winget (10 minute limit)...'; " +
                 "$p = Start-Process -FilePath 'winget' -ArgumentList 'upgrade --all --accept-package-agreements --accept-source-agreements --disable-interactivity --silent' -PassThru -WindowStyle Hidden; " +
@@ -601,10 +527,6 @@ namespace SarahsToolkit.Services
 
         public Task<PowerShellResult> StoreUpdaterAsync()
         {
-            // The WinRT StoreContext type is resolved at runtime via GetType:
-            // a [Type] literal would die at parse time with "Unable to find
-            // type" on PCs where the Store API is unavailable. winget already
-            // covers Microsoft Store apps, so this is a best-effort second pass.
             string script =
                 "Add-Type -AssemblyName System.Runtime.WindowsRuntime; " +
                 "$storeType = [System.Type]::GetType('Windows.Services.Store.StoreContext, Windows.Services.Store, ContentType=WindowsRuntime'); " +
@@ -634,8 +556,6 @@ namespace SarahsToolkit.Services
                 "Write-Output 'System maintenance done.'";
             return Task.Run(() => PowerShellRunner.RunScript(script, 20));
         }
-
-        // ---------- Extra cleanup (moved out of Cleanup: not temp/cache) ----------
 
         public Task<PowerShellResult> EmptyRecycleBinAsync()
         {
@@ -694,10 +614,6 @@ namespace SarahsToolkit.Services
             sb.Append("foreach ($pat in $patterns) { ");
             sb.Append("foreach ($r in (Resolve-Path $pat -ErrorAction SilentlyContinue)) { ");
             sb.Append("$p = $r.Path; ");
-            // Log files only (*.log, *.dmp, *.txt). These folders are NOT
-            // logs-only — Social Club holds profiles/settings and GTA V
-            // holds game data — so wiping whole folders destroyed non-log
-            // data. Files are matched recursively; empty folders are left.
             sb.Append("$files = Get-ChildItem $p -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\\.(log|dmp|txt)$' }; ");
             sb.Append("$size = ($files | Measure-Object -Property Length -Sum).Sum; ");
             sb.Append("if ($size) { $total += $size }; ");
@@ -766,11 +682,6 @@ namespace SarahsToolkit.Services
             return Task.Run(() => PowerShellRunner.RunScript(sb.ToString(), 3));
         }
 
-        /// <summary>
-        /// One-shot system snapshot for the dashboard: CPU, GPU, RAM, disk C:,
-        /// uptime, Windows build and pending-reboot state. Single script, parsed
-        /// into a DashboardSnapshot.
-        /// </summary>
         public Task<DashboardSnapshot> GetDashboardSnapshotAsync()
         {
             return Task.Run(() =>
@@ -778,33 +689,19 @@ namespace SarahsToolkit.Services
                 var snap = new DashboardSnapshot();
                 var sb = new StringBuilder();
                 sb.Append("$cpu = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1).Name; ");
-                // USB-attached display adapters (PNPDeviceID starts with USB\) are excluded; discrete
-                // NVIDIA/AMD GPUs are preferred so the real GPU wins over integrated graphics.
                 sb.Append("$vc = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Virtual|Basic Display|Remote' }; ");
                 sb.Append("$real = @($vc | Where-Object { $_.PNPDeviceID -notmatch '^USB' }); ");
                 sb.Append("if ($real.Count -eq 0) { $real = @($vc) }; ");
                 sb.Append("$pick = @($real | Where-Object { $_.Name -match 'NVIDIA|GeForce|AMD|Radeon' }); ");
                 sb.Append("$gpu = $(if ($pick.Count -gt 0) { $pick[0].Name } elseif ($real.Count -gt 0) { $real[0].Name } else { '' }); ");
                 sb.Append("$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; ");
-                // If that CIM call fails ($os is $null), subtracting its
-                // LastBootUpTime throws and the whole script dies before
-                // any line is printed — dashboard loses RAM, uptime, build
-                // and reboot from one failed call. Guard it and only print
-                // UPTIME when there is one.
                 sb.Append("$up = $null; if ($os -and $os.LastBootUpTime) { $up = (Get-Date) - $os.LastBootUpTime }; ");
                 sb.Append("Write-Output ('CPU=' + $cpu); ");
                 sb.Append("Write-Output ('GPU=' + $gpu); ");
-                // RAM comes out as raw KB integers, not rounded decimals:
-                // a rounded "15,9" from a comma-decimal locale was read by
-                // double.TryParse as 159 (comma = thousands separator).
-                // Integers have no separator, so they can't be misread.
                 sb.Append("Write-Output ('RAMTOTALKB=' + $os.TotalVisibleMemorySize); ");
                 sb.Append("Write-Output ('RAMFREEKB=' + $os.FreePhysicalMemory); ");
                 sb.Append("if ($up) { Write-Output ('UPTIME=' + $up.Days + 'd ' + $up.Hours + 'h ' + $up.Minutes + 'm') }; ");
                 sb.Append("Write-Output ('BUILD=' + $os.BuildNumber); ");
-                // Only Windows servicing/update keys count as "restart pending". PendingFileRenameOperations
-                // is set by ordinary third-party installers and survives Fast Startup shutdowns, so it
-                // fires when no Windows update actually needs a reboot.
                 sb.Append("$rb = (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending') -or ");
                 sb.Append("(Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired'); ");
                 sb.Append("Write-Output ('REBOOT=' + $(if ($rb) { 'YES' } else { 'NO' })); ");
@@ -826,13 +723,6 @@ namespace SarahsToolkit.Services
                         case "REBOOT": snap.PendingReboot = val == "YES"; break;
                     }
                 }
-                // Disk C: read natively with DriveInfo, not PowerShell.
-                // The old PowerShell numbers were printed with the user's
-                // locale decimal separator ("," in much of Europe/Brazil),
-                // and double.TryParse read the comma as a thousands
-                // separator — 471.9 GB became 4719.0 GB (94% used) while
-                // the free value, a whole number, read fine. Bytes have no
-                // separator, so they can't be misread.
                 try
                 {
                     var drive = new DriveInfo("C");
@@ -842,20 +732,11 @@ namespace SarahsToolkit.Services
                         snap.DiskFreeGb = drive.AvailableFreeSpace / 1073741824.0;
                     }
                 }
-                catch { /* dashboard guards DiskTotalGb > 0 */ }
+                catch { }
                 return snap;
             });
         }
 
-        /// <summary>
-        /// Pings Fortnite's official per-region endpoints (the same ones Epic
-        /// documents for manual ping testing), Hypixel for Minecraft, and two
-        /// DNS baselines with .NET Ping (4 probes per host, 1.2s timeout).
-        /// Roblox publishes no ping endpoint and blocks ICMP, so it is
-        /// measured with TCP connect timing to www.roblox.com:443 instead.
-        /// Hosts are probed in parallel (SemaphoreSlim caps concurrency at
-        /// 4); probes within one host stay sequential, as before.
-        /// </summary>
         public async Task<List<PingTargetResult>> PingGameServersAsync()
         {
             var targets = new (string name, string host, int tcpPort)[]
@@ -950,7 +831,7 @@ namespace SarahsToolkit.Services
     {
         public string Name = "";
         public string Host = "";
-        public long AvgMs = -1; // -1 means no reply
+        public long AvgMs = -1;
         public int LossPct;
     }
 }

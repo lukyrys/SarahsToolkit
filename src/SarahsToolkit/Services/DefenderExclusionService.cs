@@ -12,17 +12,8 @@ namespace SarahsToolkit.Services
         public string Path { get; set; }
     }
 
-    /// <summary>
-    /// Manages Windows Defender (Microsoft Defender Antivirus) path exclusions via
-    /// Add/Remove/Get-MpPreference. Excluding trusted app folders stops Defender's
-    /// real-time scanning from re-scanning gigabytes of known-safe files on every
-    /// launch, which is the main reason MsMpEng.exe sits heavy on RAM.
-    /// Requires admin, which the app already has. If Tamper Protection blocks a
-    /// change, the real error text is surfaced to the user.
-    /// </summary>
     public class DefenderExclusionService
     {
-        // Display name -> candidate install folders (first existing one wins).
         private static readonly KeyValuePair<string, string[]>[] KnownApps =
         {
             KV("Discord", @"%LOCALAPPDATA%\Discord", @"%LOCALAPPDATA%\DiscordPTB", @"%LOCALAPPDATA%\DiscordCanary"),
@@ -59,7 +50,6 @@ namespace SarahsToolkit.Services
             return new KeyValuePair<string, string[]>(name, paths);
         }
 
-        /// <summary>Known-safe apps actually installed on this PC.</summary>
         public static List<DefenderKnownApp> DetectKnownApps()
         {
             var found = new List<DefenderKnownApp>();

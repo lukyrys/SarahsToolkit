@@ -11,12 +11,6 @@ namespace SarahsToolkit.Services
     {
         private readonly string _jsonPath;
 
-        // State cache (finding 2): every script-tweak check launches a
-        // powershell.exe. Without a cache, one Optimize build + one
-        // preset-ratings refresh launched ~29 of them on the UI thread.
-        // Entries live 10 s — long enough that a single refresh reads
-        // each tweak once, short enough that the toggles never show
-        // visibly stale state. Applies/reverts invalidate (below).
         private class CachedState
         {
             public TweakState State { get; set; }
@@ -26,13 +20,8 @@ namespace SarahsToolkit.Services
 
         private readonly Dictionary<string, CachedState> _stateCache =
             new Dictionary<string, CachedState>(StringComparer.OrdinalIgnoreCase);
-        // The AI tab reads states and applies tweaks on a background
-        // thread, so every cache access goes through this lock — a plain
-        // Dictionary corrupts on a concurrent read + write.
         private readonly object _cacheLock = new object();
         private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(10);
-        // State reads get a short timeout: a hung check must not freeze
-        // the UI for a minute per tweak.
         private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(15);
 
         public TweakService()
@@ -64,8 +53,6 @@ namespace SarahsToolkit.Services
                 if (!string.IsNullOrWhiteSpace(tweak.CheckScript))
                 {
                     var r = RunCheckScript(tweak.CheckScript);
-                    // -1 (runner failure) and 99 (timeout) both mean the
-                    // state could not be read — Unknown, not NotApplied.
                     if (r.ExitCode == -1 || r.ExitCode == 99)
                     {
                         state = TweakState.Unknown;
@@ -104,12 +91,8 @@ namespace SarahsToolkit.Services
             return state;
         }
 
-        /// <summary>Returns the underlying read error when GetState reports Unknown, else "".</summary>
         public string GetStateError(TweakDefinition tweak)
         {
-            // GetState already ran the check and cached its error, so this
-            // is a cache hit in the normal path — it must not launch a
-            // second PowerShell just to explain an Unknown state.
             CachedState cached;
             lock (_cacheLock)
             {
@@ -129,19 +112,11 @@ namespace SarahsToolkit.Services
         public void Apply(TweakDefinition tweak)
         {
             InvalidateCache(tweak);
-            // Record the user's own plan/values before the first apply, so
-            // reverting restores those instead of assumed defaults. This is
-            // best-effort: a backup makes revert exact, but a failed read
-            // must never block the tweak itself (v2.7.5 bug: a powercfg
-            // parse failure made the whole preset apply fail). Without a
-            // backup, revert falls back to the static revert script.
             if (PowerBackupService.IsPowerTweak(tweak.Id))
             {
                 try { PowerBackupService.CaptureIfAbsent(tweak.Id); }
-                catch { /* no backup — revert uses the static script */ }
+                catch { }
             }
-            // Script first, registry second: if the script fails, no
-            // registry change has been made yet (no half-applied tweak).
             RunCheckedScript(tweak.ApplyScript);
             foreach (var op in tweak.Apply) WriteOperation(op);
         }
@@ -149,8 +124,6 @@ namespace SarahsToolkit.Services
         public void Revert(TweakDefinition tweak)
         {
             InvalidateCache(tweak);
-            // A recorded backup restores the user's own plan/values. Without
-            // one, fall back to the tweak's static revert script.
             bool restored = PowerBackupService.IsPowerTweak(tweak.Id) &&
                 PowerBackupService.TryRestore(tweak.Id);
             if (!restored)
@@ -164,8 +137,6 @@ namespace SarahsToolkit.Services
 
         private void InvalidateCache(TweakDefinition tweak)
         {
-            // A power-tweak apply/revert can change what the other power
-            // checks report (the active plan moved), so clear everything.
             lock (_cacheLock)
             {
                 if (PowerBackupService.IsPowerTweak(tweak.Id))
@@ -175,7 +146,6 @@ namespace SarahsToolkit.Services
             }
         }
 
-        // Scripts run through the temp-file runner (file deleted afterwards).
         private static PowerShellResult RunScript(string script)
         {
             return PowerShellRunner.RunScript(script, 1);
@@ -213,9 +183,6 @@ namespace SarahsToolkit.Services
                 if (v == null) return null;
                 if (string.Equals(kind, "DWord", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Be tolerant: if the value exists but isn't a clean DWORD (some tools
-                    // write these as strings/binary), don't blow up into Unknown — fall back
-                    // to the raw form so the toggle stays clickable and Apply can fix it.
                     try { return Convert.ToUInt32(v).ToString(); }
                     catch { return v.ToString(); }
                 }

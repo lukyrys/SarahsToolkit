@@ -6,14 +6,6 @@ using System.Text.Json;
 
 namespace SarahsToolkit.Services
 {
-    /// <summary>
-    /// Every clean (manual Quick/Full or scheduled) is recorded here so
-    /// the Schedule page can show "Freed X this week" and "Freed Y all
-    /// time". One JSON file under %LocalAppData%\SarahsToolkit, next to
-    /// settings.json — never in the install dir, which the installer
-    /// wipes on every update. History is nice-to-have, so a corrupt file
-    /// just starts fresh instead of ever breaking a clean.
-    /// </summary>
     public class CleanRecord
     {
         public DateTime Timestamp { get; set; }
@@ -41,7 +33,6 @@ namespace SarahsToolkit.Services
 
         public IReadOnlyList<CleanRecord> Records => _records;
 
-        /// <summary>Freed in the last 7 days (rolling week).</summary>
         public long FreedThisWeek =>
             _records.Where(r => r.Timestamp >= DateTime.Now.AddDays(-7))
                     .Sum(r => r.BytesFreed);
@@ -59,7 +50,6 @@ namespace SarahsToolkit.Services
                 BytesFreed = bytesFreed,
                 Kind = kind ?? ""
             });
-            // Cap the file: the last 200 cleans are plenty for the stats.
             if (_records.Count > 200)
                 _records.RemoveRange(0, _records.Count - 200);
             Save();
@@ -73,13 +63,10 @@ namespace SarahsToolkit.Services
                 var loaded = JsonSerializer.Deserialize<List<CleanRecord>>(
                     File.ReadAllText(_path));
                 if (loaded != null)
-                    // Drop null entries: a parseable-but-null record would
-                    // crash the Schedule stats on first use (finding 8).
                     _records = loaded.Where(r => r != null).ToList();
             }
             catch
             {
-                // Corrupt history starts fresh; never break a clean over it.
                 _records = new List<CleanRecord>();
             }
         }
@@ -97,7 +84,6 @@ namespace SarahsToolkit.Services
             }
             catch
             {
-                // History must never break a clean.
             }
         }
     }

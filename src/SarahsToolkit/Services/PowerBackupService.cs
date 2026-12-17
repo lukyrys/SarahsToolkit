@@ -6,39 +6,15 @@ using Microsoft.Win32;
 
 namespace SarahsToolkit.Services
 {
-    /// <summary>
-    /// One recorded "before" snapshot for a power tweak, so reverting
-    /// restores the user's own plan and values — not assumed Balanced
-    /// defaults. One entry per tweak id, written on first apply (never
-    /// overwritten while present) and deleted after a successful restore.
-    /// Stored beside settings.json.
-    /// For a plan-scoped setting the scheme it was captured on is
-    /// recorded too, so a restore writes the values back into that plan
-    /// even if the active plan has since changed (e.g. a preset switched
-    /// plans after the setting was applied).
-    ///
-    /// v2.7.6: the first version shelled out to powercfg.exe directly and
-    /// parsed a targeted "powercfg /q SCHEME_CURRENT sub setting" query.
-    /// On the user's PC that query returned no "Current AC/DC Power
-    /// Setting Index" lines, so the capture threw and the whole preset
-    /// apply failed ("Could not read the current power setting values").
-    /// Capture now reads the registry first, falls back to parsing the
-    /// full-scheme dump through the same PowerShell runner the check
-    /// scripts use, and — most importantly — a capture failure is no
-    /// longer fatal: TweakService.Apply swallows it and the tweak still
-    /// applies, with revert falling back to the static revert script.
-    /// </summary>
     public class PowerBackup
     {
         public string SchemeGuid { get; set; }
-        public int? AcValue { get; set; } // null for ultimatePerf (scheme-only)
+        public int? AcValue { get; set; }
         public int? DcValue { get; set; }
     }
 
     public static class PowerBackupService
     {
-        // tweak id -> (power subgroup GUID, setting GUID). ultimatePerf is
-        // scheme-only and is not in this map.
         private static readonly Dictionary<string, Tuple<string, string>> SettingGuids =
             new Dictionary<string, Tuple<string, string>>(StringComparer.OrdinalIgnoreCase)
             {
@@ -69,11 +45,6 @@ namespace SarahsToolkit.Services
             return LoadAll().ContainsKey(tweakId);
         }
 
-        /// <summary>
-        /// Records the current plan/values if no backup exists yet. Throws
-        /// when the values cannot be read at all — the caller treats that
-        /// as "no backup" and applies the tweak anyway (see TweakService).
-        /// </summary>
         public static void CaptureIfAbsent(string tweakId)
         {
             var all = LoadAll();
@@ -93,12 +64,6 @@ namespace SarahsToolkit.Services
             SaveAll(all);
         }
 
-        /// <summary>
-        /// Restores the recorded values via the PowerShell runner (the same
-        /// path the apply/revert scripts use). Returns true when restored
-        /// (backup cleared), false when there is no backup or the restore
-        /// failed — the caller then falls back to the static revert script.
-        /// </summary>
         public static bool TryRestore(string tweakId)
         {
             PowerBackup backup;
@@ -116,8 +81,6 @@ namespace SarahsToolkit.Services
                         "if ($LASTEXITCODE -ne 0) { throw 'powercfg failed restoring the plugged-in value.' }; " +
                         "powercfg /setdcvalueindex " + backup.SchemeGuid + " " + guids.Item1 + " " + guids.Item2 + " " + backup.DcValue.Value + "; " +
                         "if ($LASTEXITCODE -ne 0) { throw 'powercfg failed restoring the on-battery value.' }; " +
-                        // Re-apply the plan if it is the active one, so the
-                        // restored values take effect immediately.
                         "if ((powercfg /getactivescheme) -match '" + backup.SchemeGuid + "') { " +
                         "powercfg /setactive " + backup.SchemeGuid + "; " +
                         "if ($LASTEXITCODE -ne 0) { throw 'powercfg failed applying the plan.' } }";
@@ -140,7 +103,6 @@ namespace SarahsToolkit.Services
             return true;
         }
 
-        /// <summary>Clears the backup (after a restore, or a successful fallback revert).</summary>
         public static void Clear(string tweakId)
         {
             var all = LoadAll();
@@ -171,7 +133,6 @@ namespace SarahsToolkit.Services
             else File.Move(tmp, BackupPath);
         }
 
-        // Active scheme: registry first, powercfg fallback.
         private static string GetActiveSchemeGuid()
         {
             try
@@ -184,7 +145,7 @@ namespace SarahsToolkit.Services
                     if (!string.IsNullOrWhiteSpace(guid)) return guid.Trim();
                 }
             }
-            catch { /* fall through to powercfg */ }
+            catch { }
             string script =
                 "$m = [regex]::Match((powercfg /getactivescheme), '([0-9a-fA-F-]{36})'); " +
                 "if (-not $m.Success) { throw 'Could not read the active power plan.' }; " +
@@ -198,11 +159,6 @@ namespace SarahsToolkit.Services
             return outGuid;
         }
 
-        // Power plan settings are stored per scheme in the registry; a
-        // direct read avoids powercfg output parsing entirely. Returns
-        // false when the scheme never had an explicit value for this
-        // setting (the key is absent), so the caller can fall back to
-        // parsing the powercfg dump.
         private static bool TryReadRegistryValues(string scheme, string subgroup, string setting, out int ac, out int dc)
         {
             ac = 0;
@@ -227,11 +183,6 @@ namespace SarahsToolkit.Services
             }
         }
 
-        // Parses the full-scheme dump ("powercfg /q SCHEME_CURRENT") and
-        // reads the AC/DC lines from the section for this setting. The
-        // targeted query ("powercfg /q SCHEME_CURRENT sub setting")
-        // returned no index lines on the user's PC, so the dump is the
-        // fallback — the setting's section is found by its GUID.
         private static void GetSettingValuesFromDump(string subgroup, string setting, out int ac, out int dc)
         {
             string script =

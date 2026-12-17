@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Build SarahsToolkitInstaller_x64.exe.
-
-1. Zips the payload: a self-contained publish folder (--payload-dir), or the
-   Sarah's Toolkit source tree by default (dev/legacy).
-2. Cross-compiles installer.c to a Windows x64 exe with zig.
-3. Appends: [exe][zip payload][u64 LE zip size][b"STKINSTL"].
-
-Usage:
-    python3 build_installer.py <repo_root> <zig_binary> <out_exe> [--payload-dir <dir>]
-"""
 import os
 import struct
 import subprocess
@@ -23,7 +13,6 @@ def make_payload(repo_root, skip_files=()):
     for dirpath, dirnames, filenames in os.walk(repo_root):
         dirnames[:] = [d for d in dirnames if d not in (".git", "bin", "obj")]
         for fn in filenames:
-            # Never embed build leftovers or the installer output itself.
             if fn in skip_files or fn.endswith(".pdb"):
                 continue
             full = os.path.join(dirpath, fn)
@@ -42,7 +31,6 @@ def make_payload(repo_root, skip_files=()):
 
 
 def app_version(repo_root):
-    """Read <Version> from the csproj so the installer reports it honestly."""
     import re
     csproj = os.path.join(repo_root, "src", "SarahsToolkit", "SarahsToolkit.csproj")
     try:
@@ -55,9 +43,6 @@ def app_version(repo_root):
 
 
 def main(argv):
-    # Usage: build_installer.py <repo_root> <zig> <out_exe> [--payload-dir <dir>]
-    # Default payload is the source tree (dev/legacy). --payload-dir zips a
-    # self-contained publish folder instead — the modern install path.
     args = argv[1:]
     payload_dir = None
     if "--payload-dir" in args:
@@ -106,8 +91,6 @@ def main(argv):
     with open(exe_tmp, "rb") as f:
         exe = f.read()
     os.remove(exe_tmp)
-    # zig also emits a .pdb next to the exe; remove it so it never gets
-    # committed or embedded.
     pdb_tmp = os.path.splitext(exe_tmp)[0] + ".pdb"
     if os.path.exists(pdb_tmp):
         os.remove(pdb_tmp)
@@ -118,7 +101,6 @@ def main(argv):
         f.write(struct.pack("<Q", len(payload)))
         f.write(MAGIC)
 
-    # verify footer
     with open(out_exe, "rb") as f:
         f.seek(-16, os.SEEK_END)
         footer = f.read(16)
