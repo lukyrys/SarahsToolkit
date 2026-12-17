@@ -1,5 +1,7 @@
 # Sarah's Toolkit
 
+Website: https://omggsarahhwastaken.github.io/ · Discord: https://discord.gg/BQHNEKB9Q8
+
 A tabbed Windows 11 cleanup, debloat, and optimization app. The GUI companion to
 Sarah's Optimizer — same aggressive-cleanup / conservative-debloat philosophy, in a
 point-and-click package.
